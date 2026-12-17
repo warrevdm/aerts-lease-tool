@@ -1,4 +1,6 @@
 import {icon as I} from './icons.js';
+import {createDesk} from './desk.js';
+import {saveBudget,defaultOwner} from './budget.js';
 import {seed} from './demo.js';
 import {partners,staff,stages,outcomes,types,dateNow,days,months,diff,terminal,deadline,live,eligible,canMail,titleOf,findCustomer,createCase,uniqueContract,confirmOrder,delivery,validatePeriod,queue,calendar,message,contractTiming,
   expiringContracts,expiringBudgets,budgetSoon,budgetOverview,budgetAction,serviceResponses,updateService,recordService,reconcilePeriod} from './engine.js';
@@ -43,6 +45,9 @@ async function load(){
   version=state?.version||0;
   if(!state?.data)await persist(data);
   today=data.testDate||dateNow();
+  const savedActor=localStorage.getItem('aerts.actor');
+  if(staff.includes(savedActor))actor=savedActor;
+  if(location.hash==='#budgetopvolging'||(!location.hash&&localStorage.getItem('aerts.home')==='desk'))route='desk';
   render();
 }
 async function persist(next){
@@ -60,12 +65,12 @@ async function persist(next){
   version=newVersion; data=next;today=data.testDate||dateNow();
 }
 const nav={
-  today:['Vandaag','LayoutDashboard'],tasks:['Taken','ListChecks'],dossiers:['Dossiers','UsersRound'],
+  today:['Vandaag','LayoutDashboard'],tasks:['Taken','ListChecks'],desk:['Budgetopvolging','Banknote'],dossiers:['Dossiers','UsersRound'],
   contracts:['Contracten','FileText'],service:['Onderhoud','Wrench'],companies:['Werkgevers','Building2'],reports:['Rapportage','ChartNoAxesCombined']
 };
 function render(){
   tasks=queue(data,today);
-  const links=Object.entries(nav).map(([key,[label,ic]],i)=>`${[0,2,6].includes(i)?`<p class="navcap">${i===0?'Werkruimte':i===2?'Leasing':'Inzicht'}</p>`:''}<button type="button" data-action="go" data-v="${key}" class="navitem ${route===key?'on':''}">${I(ic,20)}${label}${key==='tasks'?`<strong>${tasks.length}</strong>`:''}</button>`).join('');
+  const links=Object.entries(nav).map(([key,[label,ic]],i)=>`${[0,3,7].includes(i)?`<p class="navcap">${i===0?'Werkruimte':i===3?'Leasing':'Inzicht'}</p>`:''}<button type="button" data-action="go" data-v="${key}" class="navitem ${route===key?'on':''}">${I(ic,20)}${label}${key==='tasks'?`<strong>${tasks.length}</strong>`:''}</button>`).join('');
   $('#side').innerHTML=`<button data-action="go" data-v="today" class="brand"><img src="./logo.svg" alt="Aerts Action Bike"></button><nav>${links}</nav><div class="sidebarFoot">
     <button class="pilot" data-action="settings">${I('SlidersHorizontal')}<span>Pilotinstellingen<small>${sqlite?'Lokale SQLite-database':'Opslag in je browser'}</small></span></button>
     <button class="account" data-action="settings">${avatar(actor)}<span>${actor}<small>Aerts Action Bike</small></span>${I('ChevronDown',16)}</button></div>`;
@@ -76,10 +81,15 @@ function render(){
   renderMain();
 }
 function renderMain(){
-  $('#main').innerHTML=`<div class="titlebar"><div><h1>${nav[route][0]}</h1><p>${cap(fmt(today,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))}${data.testDate?' · Testdatum':''}</p></div><div class="row">${route==='service'?button('Weekoverzicht','weekly','','CalendarDays'):''}${route==='today'?button('Pilot · Testgegevens','settings','','','pilotbadge'):button('Exporteer CSV','export','','Download','soft')}</div></div><div id="screen"></div>`;
+  $('#main').classList.toggle('budget-main',route==='desk');
+  const extra=route==='desk'?button('Budgetrapport','desk-report','','ChartNoAxesCombined')+button('Instellingen','settings','','Settings2'):'';
+  $('#main').innerHTML=`<div class="titlebar"><div><h1>${nav[route][0]}</h1><p>${cap(fmt(today,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))}${data.testDate?' · Testdatum':''}</p></div><div class="row">${extra}${route==='service'?button('Budgetopvolging','go','desk','Banknote','primary')+button('Weekoverzicht','weekly','','CalendarDays'):''}${route==='today'?button('Pilot · Testgegevens','settings','','','pilotbadge'):button('Exporteer CSV','export','','Download','soft')}</div></div><div id="screen"></div>`;
   paint();
 }
 function go(next,selection='',q=''){
+  if(next==='desk')desk.openView(selection||'due');
+  const fragment=next==='desk'?'#budgetopvolging':next==='today'?'#vandaag':'';
+  if(next==='desk'||route==='desk'||location.hash==='#vandaag')history.replaceState(null,'',location.pathname+location.search+fragment);
   route=next;filter=selection;team='';partner='';query=q;drawer.close();pop.close();document.body.classList.remove('menu');
   render();window.scrollTo(0,0);
 }
@@ -167,7 +177,7 @@ function deadlineLabel(p){
   return limit===p.end?'Budget vervalt':limit===p.submitBy?'Uiterste indiening':'Uiterste factuurdatum';
 }
 function serviceOwner(d,p){
-  return tasks.find(t=>t.d===d&&t.p===p&&t.code!=='bill')?.owner||p.owner||'Berten';
+  return tasks.find(t=>t.d===d&&t.p===p&&t.code!=='bill')?.owner||p.owner||defaultOwner(data);
 }
 function budgetRow({d,p}){
   const limit=deadline(p), action=budgetAction(d,p,today), valid=eligible(d,p,today);
@@ -225,7 +235,7 @@ function reports(){
     <h2 class="spaced">Contracten die aflopen</h2>${stats([30,60,90,180].map(n=>['Binnen '+n+' dagen',itemsNow().filter(d=>diff(today,d.end)<=n).length]))}`;
 }
 function paint(){
-  $('#screen').innerHTML=route==='today'?expiryCards()+agenda()+taskPanel(true):route==='tasks'?taskPanel(false):route==='service'?servicePanel():route==='companies'?companies():route==='reports'?reports():casePanel();
+  $('#screen').innerHTML=route==='desk'?desk.render({data,today,actor}):route==='today'?expiryCards()+agenda()+taskPanel(true):route==='tasks'?taskPanel(false):route==='service'?servicePanel():route==='companies'?companies():route==='reports'?reports():casePanel();
 }
 
 // Dossierzijpaneel en formulieren
@@ -390,6 +400,9 @@ function periodForm(d,pid){
 function settings(){
   modal('Pilotinstellingen',expl('Uitsluitend fictieve gegevens. Er is geen verbinding met Tilroy, de leasepartners of een maildienst. '+(sqlite?'Wijzigingen worden lokaal opgeslagen in SQLite.':'Wijzigingen blijven in deze browser op dit toestel.'))+
     form('settings',grid(choose('Test als medewerker','actor',staff,actor),inpt('Testdatum','date',today,'date','required'))+
+    choose('Standaardverantwoordelijke voor onderhoudsbudgetten','budgetOwner',staff,defaultOwner(data))+
+    expl('Dossiers die al aan iemand zijn toegewezen, behouden hun verantwoordelijke.')+
+    check('Open Budgetopvolging als startpagina op dit toestel','budgetHome',localStorage.getItem('aerts.home')==='desk')+
     expl('Wijzig de datum om te zien welke contracten en budgetten opvolging vragen. Gewijzigde dossiers blijven bewaard. Gebruik “Vandaag” om de werkelijke datum te herstellen.')+
     button('Vandaag','now','','CalendarDays'),'Instellingen toepassen')+
     summary('Testgegevens',expl('Terugzetten verwijdert alle wijzigingen in deze pilot en maakt nieuwe voorbeelddossiers aan.')+button('Voorbeelden terugzetten','reset','','RotateCcw','danger')));
@@ -417,7 +430,7 @@ function contractForm(d,newDelivery){
 
 // Eén actie per bewaring. Bij een fout blijft het actieve formulier intact.
 const nextId=(db)=>'D-'+(1+Math.max(1000,...db.cases.map(d=>Number(d.id.slice(2))||0)));
-function log(d,text){d.history.push({date:today,by:actor,text})}
+function log(d,text,periodId){d.history.push({date:today,by:actor,text,...(periodId?{periodId}:{})})}
 function closeTask(d,key,text){
   if(key){d.done??={};d.done[key]={by:actor,date:today,text};}
 }
@@ -436,7 +449,16 @@ document.addEventListener('submit',async e=>{
   const old=d, t=action==='manage'?tasks.find(item=>item.key===id&&item.d.id===currentId):getTask();let period=currentPeriod;
   busy=true;
   try{
-    if(action==='new'){
+    if(action==='desk'){
+      const kind=f.dataset.kind, next=e.submitter?.dataset.next==='1';
+      const who=db.cases.find(item=>item.id===JSON.parse(id)[0]);
+      saveBudget(db,id,kind,v,today,actor);
+      await persist(db);
+      desk.saved(id,next,kind);pop.close();render();desk.afterRender();
+      const savedName=findCustomer(db,who).name;
+      toast(savedName+' · '+({contact:'Contact bewaard',work:'Beurt geregistreerd',check:'Saldo bijgewerkt',finance:'Facturatie bewaard',owner:'Toewijzing bewaard',note:'Notitie bewaard'})[kind]);
+      return;
+    }else if(action==='new'){
       let u=db.customers.find(x=>x.id===v.existing);
       if(!u){
         u=personFrom(v);validatePerson(u);
@@ -452,6 +474,7 @@ document.addEventListener('submit',async e=>{
       db.cases.unshift(d);tab='sales';period='';task='';tip='Dossier '+d.id+' aangemaakt';
     }else if(action==='settings'){
       db.testDate=v.date===dateNow()?'':v.date;
+      db.budgetOwner=v.budgetOwner;
       finish='settings';tip='Pilotinstellingen toegepast';
     }else if(action==='reset'){
       await persist(seed(dateNow()));actor='Warre';go('today');toast('Voorbeelddossiers teruggezet');return;
@@ -495,7 +518,7 @@ document.addEventListener('submit',async e=>{
       updateService(d,p,v,today);
       log(d,'Aftersales · '+p.owner+' · '+serviceResponses[p.response]+
         (p.appointment?' · Beurt op '+fmt(p.appointment):p.followUp?' · Opvolgen op '+fmt(p.followUp):'')+
-        (v.contactNote?' · '+v.contactNote:''));
+        (v.contactNote?' · '+v.contactNote:''),p.id);
       tab='service';period=id;task='';tip='Opvolging bewaard';
     }else if(action==='period'){
       const orig=d.periods.find(x=>x.id===id);
@@ -509,7 +532,7 @@ document.addEventListener('submit',async e=>{
       reconcilePeriod(p,orig,v.checked);
       if(orig)Object.assign(orig,p);else d.periods.push(p);
       period=p.id;
-      log(d,'Onderhoud tot '+fmt(p.end)+' bijgewerkt. '+balance(p)+'. '+(v.checked?'Portaal gecontroleerd.':''));
+      log(d,'Onderhoud tot '+fmt(p.end)+' bijgewerkt. '+balance(p)+'. '+(v.checked?'Portaal gecontroleerd.':''),p.id);
       tab='service';
     }else if(action==='reply'){
       if(v.appointment&&v.appointment<today)throw Error('Kies een afspraak vanaf vandaag.');
@@ -537,10 +560,14 @@ document.addEventListener('submit',async e=>{
     }else if(action==='serviceDone'){
       if(v.date>today||v.date<d.start||(d.lastService&&v.date<d.lastService))throw Error('Kies een geldige onderhoudsdatum.');
       recordService(d,v.date);
-      log(d,'Onderhoud uitgevoerd op '+fmt(v.date)+'. '+v.text);
+      log(d,'Onderhoud uitgevoerd op '+fmt(v.date)+'. '+v.text,period);
     }else throw Error('Onbekende actie.');
     await persist(db);
-    if(finish==='settings')actor=v.actor;
+    if(finish==='settings'){
+      actor=v.actor;localStorage.setItem('aerts.actor',actor);
+      localStorage.setItem('aerts.home',v.budgetHome?'desk':'today');
+      if(v.budgetHome&&location.hash==='#vandaag')history.replaceState(null,'',location.pathname+location.search);
+    }
     pop.close();render();if(!finish)showCase(d.id,tab,task,period);toast(tip);
   }catch(error){err.textContent=error.message;err.scrollIntoView({block:'nearest'});}
   finally{busy=false;}
@@ -548,13 +575,18 @@ document.addEventListener('submit',async e=>{
 function openList(title,ds){
   modal(title,ds.length?ds.map(d=>`<button class="line" ${listButton(d)}>${person(d)}${tag(phase(d))}${I('ChevronRight')}</button>`).join(''):empty('Geen dossiers','Er zijn geen aflopende contracten voor deze maand.'));
 }
-function exportCSV(){
+function download(values){
   const quote=x=>{let s=String(x??'');if(/^[\s]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
-  const rows=[...document.querySelectorAll('table tr')].map(r=>[...r.cells].slice(0,-1).map(cell=>quote(cell.innerText.replaceAll('\n',' · '))).join(';'));
+  const rows=values.map(row=>row.map(quote).join(';'));
   if(!rows.length){toast('Er zijn geen rijen om te exporteren.');return}
   const link=document.createElement('a');link.href=URL.createObjectURL(new Blob(['\ufeff'+rows.join('\r\n')],{type:'text/csv;charset=utf-8'}));
   link.download='Aerts-'+nav[route][0]+'-'+today+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
+function exportCSV(){
+  if(route==='desk')return desk.exportRows();
+  download([...document.querySelectorAll('table tr')].map(r=>[...r.cells].slice(0,-1).map(cell=>cell.innerText.replaceAll('\n',' · '))));
+}
+const desk=createDesk({h,I,fmt,euros,button,avatar,selectOpts,inpt,choose,grid,check,empty,modal,toast,showCase,download});
 function click(e){
   const el=e.target.closest('[data-action]'),act=el?.dataset.action,v=el?.dataset.v;
   if(!e.target.closest('.quick')&&$('#results'))$('#results').hidden=true;
@@ -562,6 +594,7 @@ function click(e){
   if(!act){if(e.target===pop||e.target===drawer){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close()}return;}
   if(busy)return;
   const d=dossier(currentId);
+  if(act.startsWith('desk-'))return desk.click(act.slice(5),v);
   switch(act){
     case 'menu':document.body.classList.toggle('menu');break;
     case 'go':go(v,['contracts','service'].includes(v)?'soon':'');break;
@@ -605,6 +638,7 @@ function click(e){
 document.addEventListener('click',click);
 document.addEventListener('change',e=>{
   const x=e.target;
+  if(route==='desk')desk.change(x);
   if(x.name==='existing'&&$('#clientFields')){
     const u=data.customers.find(a=>a.id===x.value);
     $('#clientFields').innerHTML=u?expl(u.company):contactFields({});
@@ -613,6 +647,7 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('input',e=>{
   const el=e.target;
+  if(route==='desk')desk.input(el);
   if(el.id==='filterText'){query=el.value;const pos=el.selectionStart;paint();$('#filterText').focus();$('#filterText').setSelectionRange(pos,pos)}
   if(el.id==='quick'){
     const key=el.value.trim(),r=$('#results');
@@ -627,5 +662,6 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&e.target.id==='quick'){e.preventDefault();$('#results:not([hidden]) button')?.click();}
   if(e.target.matches('tr')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.click()}
 });
+window.addEventListener('hashchange',()=>go(location.hash==='#budgetopvolging'?'desk':'today'));
 load().catch(error=>{$('#main').innerHTML=`<h2>De pilot kon niet openen</h2>${expl(error.message)}<p>Controleer je lokale opslag en herlaad de pagina.</p>`});
 

@@ -77,7 +77,7 @@ export function seed(today) {
     const end = expired ? shift(day(plan === 1 ? 23 : 72), plan === 1 ? -24 : -12)
       : recent ? day(-1, shift(day(-7), months)) : active ? day(due) : ''
     const start = recent ? day(-7) : active ? day(1, shift(end, -months)) : ''
-    const lastService = age ? day(-age) : ''
+    let lastService = age ? day(-age) : ''
     const sent = active ? day(-19 - i % 9, start) : day(-value)
     const revision = [0, 8, 24, 27].includes(i)
     const created = stage === 'lead' ? sent : day(revision ? -6 : -2, sent)
@@ -110,12 +110,39 @@ export function seed(today) {
       }
       const from = annual ? day(1, shift(until, -12)) : start
       const checked = day(-((i * 3) % 14 + 1))
-      periods.push({
+      const period = {
         id: 'P-' + (8800 + i), type: typeof value === 'number' ? 'bedrag' : value,
         start: from, end: until, invoiceBy: annual ? until : '',
         balance: typeof value === 'number' ? value : null, checked: checked < from ? from : checked,
         by: 'Berten', afterEnd, status: 'open', approved: 0, invoiced: 0, paid: 0, appointment: ''
-      })
+      }
+      // Verschillende stappen in de werkvoorraad op de eerste dag van de pilot.
+      const record = (date, text) => history.push({ periodId: period.id, date, by: 'Berten', text })
+      if (name === 'Lotte Wouters') {
+        period.submitBy = day(12)
+      } else if (name === 'Younes El Amrani' || name === 'Frauke Hermans') {
+        const dueToday = name === 'Younes El Amrani'
+        const contactNote = dueToday ? 'Niet bereikt. Opnieuw proberen na 16 uur.' : 'Niet bereikt. Opnieuw proberen tijdens de middagpauze.'
+        Object.assign(period, { owner: 'Berten', response: 'attempt', contactOn: day(-3),
+          followUp: dueToday ? today : day(-1), contactNote })
+        record(period.contactOn, contactNote)
+      } else if (name === 'An Van den Berg') {
+        Object.assign(period, { owner: 'Berten', response: 'contact', contactOn: day(-2),
+          appointment: day(10), contactNote: 'Onderhoud en controle van de remmen afgesproken.' })
+        record(period.contactOn, period.contactNote)
+      } else if (name === 'Bram De Smet') {
+        lastService = day(-2)
+        Object.assign(period, { owner: 'Berten', workOn: lastService, workReference: 'WB-1048', awaitingInvoice: true })
+        record(lastService, 'Onderhoud uitgevoerd. Werkbon WB-1048 moet nog gefactureerd worden.')
+      } else if (name === 'Fatima Ait Ali') {
+        lastService = day(-10)
+        Object.assign(period, { owner: 'Berten', workOn: lastService, invoice: 'DEMO-2048', submittedOn: day(-6),
+          approved: 120, invoiced: 120, paid: 80, checked: day(-2) })
+        record(lastService, 'Onderhoud uitgevoerd en fiets opgehaald.')
+        record(day(-6), 'Factuur DEMO-2048 van € 120 ingediend bij Cycle Valley.')
+        record(period.checked, '€ 80 ontvangen voor DEMO-2048. Nog € 40 te ontvangen. Restsaldo van € 175 bevestigd.')
+      }
+      periods.push(period)
     }
     return {
       id: 'D-' + (1042 - i), customerId, company, seller, brand, model, partner, heat, stage, created,

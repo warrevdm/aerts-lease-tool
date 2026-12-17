@@ -161,7 +161,7 @@ export function queue(data,day) {
       const key=[d.id,code,when,p?.id||''].join('|');
       if(d.done?.[key])return;
       const team=tab==='service'?'Aftersales':'Verkoop';
-      list.push({key,code,when,name,tab,d,u,p,team,rank,owner:d.assign?.[key]||(team==='Verkoop'?d.seller:p?.owner||'Berten')});
+      list.push({key,code,when,name,tab,d,u,p,team,rank,owner:d.assign?.[key]||(team==='Verkoop'?d.seller:p?.owner||data.budgetOwner||'Berten')});
     };
     if(day<d.created)continue;
     if(d.stage==='lead')add('lead',d.created,'Fietskeuze bespreken');
@@ -186,13 +186,14 @@ export function queue(data,day) {
     }
     let serviceDue=false;
     for(const p of d.periods) {
-      if(['closed','transferred'].includes(p.status)||p.start>day)continue;
+      if(p.start>day)continue;
+      if((p.invoiced||0)>(p.paid||0))add('bill',p.paymentCheck||p.checked||p.start,'Betaling opvolgen','service',p,2);
+      if(['closed','transferred'].includes(p.status))continue;
       const limit=deadline(p);
       if(!limit||!d.end||(day>d.end&&!p.afterEnd)){
         add('verify',p.start,'Geldigheid controleren','service',p,1);continue;
       }
       if(limit<day){add('expired',limit,'Budgetperiode afrekenen','service',p,1);continue}
-      if((p.invoiced||0)>(p.paid||0))add('bill',p.checked||p.start,'Betaling opvolgen','service',p,2);
       if(p.awaitingInvoice) {
         add('invoice',p.workOn||day,'Onderhoud factureren','service',p,1);
         serviceDue=true;continue;
