@@ -22,6 +22,71 @@ export const deadline = p=>[p.end,p.invoiceBy,p.submitBy].filter(Boolean).sort()
 export const live = (d,day)=>d.stage==='active'&&!!d.start&&d.start<=day&&d.end>=day&&!d.terminated;
 export const eligible = (d,p,day)=>d.stage==='active'&&!!d.start&&p.status!=='closed'&&p.status!=='transferred'&&p.start<=day&&!!deadline(p)&&deadline(p)>=day&&
   (live(d,day)||(p.afterEnd===true&&!!d.end&&day>d.end&&!d.terminated));
+
+// Contracten en onderhoud hebben elk een eigen klok. Een afgewerkte taak
+// verandert de einddatum, de geldigheid of het resterende saldo niet.
+export function expiringContracts(data,day) {
+  const until=months(day,3);
+  return data.cases.filter(d=>live(d,day)&&d.end<=until).sort((a,b)=>a.end.localeCompare(b.end));
+}
+export const budgetSoon=(d,p,day)=>eligible(d,p,day)&&deadline(p)<=months(day,3);
+export function expiringBudgets(data,day) {
+  return data.cases.flatMap(d=>d.periods.filter(p=>budgetSoon(d,p,day))
+    .map(p=>({d,p,limit:deadline(p)}))).sort((a,b)=>a.limit.localeCompare(b.limit));
+}
+export function budgetOverview(rows) {
+  let cents=0,count=0,unknown=0;
+  for(const {p} of rows){
+    if(p.type!=='bedrag')continue;
+    if(p.balance==null)unknown++;
+    else if(p.balance>0){cents+=Math.round(p.balance*100);count++;}
+  }
+  return {available:cents/100,count,unknown};
+}
+
+export const serviceResponses={open:'Nog te contacteren',attempt:'Niet bereikt',contact:'Klant gecontacteerd',declined:'Geen onderhoud gewenst'};
+export function updateService(d,p,values,day){
+  if(!eligible(d,p,day)||!staff.includes(values.owner)||!Object.hasOwn(serviceResponses,values.response))
+    throw Error('Controleer de periode en de verantwoordelijke.');
+  const {owner,response,appointment,contactNote}=values;
+  const followUp=appointment||response==='declined'?'':values.followUp;
+  if((followUp&&followUp<day)||(appointment&&appointment<day&&appointment!==p.appointment))
+    throw Error('Kies een datum vanaf vandaag.');
+  if(appointment&&response==='attempt')throw Error('Kies een passend klantcontact bij een afspraak.');
+  const next=validatePeriod({...p,owner,response:appointment&&response==='open'?'contact':response,
+    appointment,contactNote,followUp,contactOn:day},d);
+  Object.assign(p,next);
+  for(const key of Object.keys(d.assign||{}))if(key.endsWith('|'+p.id))d.assign[key]=owner;
+}
+
+// Een factuur, betaling of afspraak is geen nieuw bevestigd portaalbedrag.
+export function recordService(d,date){
+  d.lastService=date;
+  for(const p of d.periods){
+    if(!eligible(d,p,date)||p.appointment>date)continue;
+    p.appointment='';p.followUp='';
+    if(p.type!=='bedrag'||p.balance!==0){
+      p.workOn=date;p.awaitingInvoice=true;
+    }
+  }
+}
+export function budgetAction(d,p,day) {
+  if(p.status==='closed')return 'Afgesloten';
+  if(p.status==='transferred')return 'Overgedragen';
+  if(deadline(p)&&deadline(p)<day)return 'Vervallen';
+  if(!eligible(d,p,day))return 'Geldigheid controleren';
+  if(p.awaitingInvoice)return 'Onderhoud factureren';
+  if(p.appointment)return p.appointment>day?'Onderhoud gepland':'Uitvoering nakijken';
+  if(p.type==='bedrag'&&p.balance==null)return 'Saldo opvragen';
+  if(p.type==='bedrag'&&p.balance===0)return p.invoiced>p.paid?'Betaling opvolgen':'Geen saldo';
+  if(p.response==='declined')return serviceResponses.declined;
+  if(p.response==='attempt')return 'Opnieuw contacteren';
+  if(p.workOn&&p.invoiced>0&&!p.followUp&&p.type==='bedrag')return 'Restsaldo opvolgen';
+  if(p.response==='contact')return 'Afspraak vastleggen';
+  if(p.type!=='bedrag')return 'Dekking nakijken';
+  if(!p.checked)return 'Saldo controleren';
+  return budgetSoon(d,p,day)?'Klant contacteren':'Lopend';
+}
 export const canMail = (u,kind)=>!!u?.email?.trim() && (kind==='renew' ? u.marketing : u.service)===true;
 export const titleOf = d=>[d.brand,d.model].filter(Boolean).join(' ')||'Fiets nog te kiezen';
 export const findCustomer = (data,d)=>data.customers.find(u=>u.id===d.customerId);
@@ -50,12 +115,22 @@ export function delivery(data,d,fields,day) {
   if(!uniqueContract(data,candidate)) throw Error('Dit contractnummer bestaat al bij deze maatschappij.');
   Object.assign(d,fields,{stage:'active'});
 }
-export function validatePeriod(p) {
+export function validatePeriod(p,d) {
   if(!p.start||!p.end||p.end<p.start || (p.invoiceBy&&p.invoiceBy<p.start) || (p.submitBy&&p.submitBy<p.start)) throw Error('Controleer de begin- en einddatums van de periode.');
   if(p.balance!=null && (!Number.isFinite(p.balance)||p.balance<0)) throw Error('Voer een geldig saldo in.');
   if(p.type!=='bedrag') p.balance=null;
   if([p.approved,p.invoiced,p.paid].some(n=>n!=null&&(!Number.isFinite(n)||n<0)) || (p.paid??0)>(p.invoiced??0)) throw Error('Controleer de bedragen. De betaling mag de factuur niet overschrijden.');
   if(p.appointment&&(p.appointment<p.start||p.appointment>deadline(p))) throw Error('Plan de beurt binnen de beschikbare termijn.');
+  if(p.followUp&&(p.followUp<p.start||p.followUp>deadline(p))) throw Error('Kies een opvolgdatum binnen de beschikbare termijn.');
+  if(p.appointment&&p.response==='declined')throw Error('Pas de klantreactie aan voordat je een afspraak maakt.');
+  if(d?.end&&!p.afterEnd&&(p.appointment>d.end||p.followUp>d.end))throw Error('Bevestig eerst de geldigheid na contracteinde in het dealerportaal.');
+  return p;
+}
+export function reconcilePeriod(p,orig,checked){
+  const invoiceChanged=p.invoiced>0&&(p.invoiced!==orig?.invoiced||p.invoice!==orig?.invoice);
+  if(invoiceChanged&&p.type==='bedrag'&&p.balance!=null&&!checked)
+    throw Error('Bevestig het restsaldo na facturatie in het portaal of laat het saldo leeg.');
+  if(p.awaitingInvoice&&(invoiceChanged||p.balance===0))p.awaitingInvoice=false;
   return p;
 }
 // Afgeleide werkvoorraad. De sleutel is stabiel bij een herlaadbeurt en bevat de brontermijn.
@@ -68,7 +143,7 @@ export function queue(data,day) {
       const key=[d.id,code,when,p?.id||''].join('|');
       if(d.done?.[key])return;
       const team=tab==='service'?'Aftersales':'Verkoop';
-      list.push({key,code,when,name,tab,d,u,p,team,rank,owner:d.assign?.[key]||(team==='Verkoop'?d.seller:'Berten')});
+      list.push({key,code,when,name,tab,d,u,p,team,rank,owner:d.assign?.[key]||(team==='Verkoop'?d.seller:p?.owner||'Berten')});
     };
     if(day<d.created)continue;
     if(d.stage==='lead')add('lead',d.created,'Fietskeuze bespreken');
@@ -97,14 +172,20 @@ export function queue(data,day) {
         add('verify',p.start,'Geldigheid controleren','service',p,1);continue;
       }
       if(limit<day){add('expired',limit,'Budgetperiode afrekenen','service',p,1);continue}
+      if((p.invoiced||0)>(p.paid||0))add('bill',p.checked||p.start,'Betaling opvolgen','service',p,2);
+      if(p.awaitingInvoice) {
+        add('invoice',p.workOn||day,'Onderhoud factureren','service',p,1);
+        serviceDue=true;continue;
+      }
       if(p.appointment) {
         add('appointment',p.appointment,'Uitvoering en factuur nakijken','service',p,1);
         serviceDue=true;continue;
       }
-      if((p.invoiced||0)>(p.paid||0))add('bill',p.checked||p.start,'Betaling opvolgen','service',p,2);
+      if(p.response==='declined'){serviceDue=true;continue;}
       if(p.type==='bedrag'&&p.balance===0)continue;
-      if(day>=months(limit,-3)){
-        add('budget',months(limit,-3),p.type==='pakket'?'Dekking nakijken':p.type==='bedrag'&&p.balance==null?'Saldo opvragen':'Onderhoudsbudget opvolgen','service',p,1);
+      if(budgetSoon(d,p,day)||p.followUp){
+        const action=budgetAction(d,p,day);
+        add('budget',p.followUp||months(limit,-3),action==='Lopend'?'Onderhoudsbudget opvolgen':action,'service',p,1);
         serviceDue=true;
       }
     }

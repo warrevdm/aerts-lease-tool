@@ -193,4 +193,71 @@ table,tbody,td{display:block;white-space:normal}thead{display:none}tr[data-actio
 }
 @media(max-width:390px){.grid{grid-template-columns:1fr}.pilotbadge{display:none}.spot img{width:43%}.spot>div{width:57%}}
 @media print{#side,#head,.controls,.titlebar button,.foot,.pilotbadge{display:none}#shell{margin:0}#main{padding:0}.panel,.scroll{overflow:visible}td,th{font-size:10pt;padding:8px 4px}tr{break-inside:avoid}}
+/* Verkoop en aftersales volgen elk hun eigen termijn. */
+.expiry-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-bottom:20px}
+.sales-card{--accent:#54449a;--tint:#f0edff;--edge:#dbd6f1}
+.service-card{--accent:#086449;--tint:#e1f6eb;--edge:#bfdfd1}
+.expiry-card{display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto 1fr auto;gap:4px 10px;justify-items:start;text-align:left;background:white;border-radius:var(--radius);border:1px solid var(--border);padding:19px 24px 20px;box-shadow:0 2px 4px #0f352405}
+.expiry-card:hover{border-color:var(--accent);color:var(--ink);box-shadow:0 4px 10px #103d2710}
+.expiry-card:hover .expiry-link{text-decoration:underline}
+.expiry-label,.range-info b,.service-signal .between b{display:inline-flex;align-items:center;gap:8px;color:var(--accent)}
+.expiry-label{font-size:.875rem;line-height:1.4;font-weight:650;background:var(--tint);padding:4px 9px;border-radius:7px}
+.expiry-title,.expiry-value{grid-column:1/-1}
+.expiry-title{font-size:clamp(1.05rem,1.43vw,1.28rem);letter-spacing:-.025em;margin-top:6px;font-weight:650}
+.expiry-value{display:flex;gap:6px 10px;align-items:baseline;flex-wrap:wrap;font-size:1rem;font-weight:450}
+.expiry-value strong,.budget-total strong{font-size:1.95rem;font-weight:650;letter-spacing:-.04em;color:var(--accent);line-height:1.2}
+.expiry-detail{font-size:.89rem;font-weight:450;color:var(--muted);grid-column:1/-1}
+.expiry-link{grid-column:2;grid-row:1;align-self:center;justify-self:end;font-size:.9rem;color:var(--accent)}
+.range-info,.budget-total{display:flex;align-items:center;justify-content:space-between;gap:10px 20px;flex-wrap:wrap;margin-bottom:18px}
+.range-info{padding:14px 20px;border:1px solid var(--edge);background:var(--tint);border-radius:13px;font-size:1rem;color:var(--accent)}
+.range-info span{font-size:.92rem}
+.budget-total{padding:4px 2px}
+.budget-total strong{color:var(--green);margin-right:5px}
+.budget-total small,.budget-list td small{margin-top:4px}
+.budget-total .tabs{background:#e5ebe7}
+.budget-list .available{color:var(--green);font-size:1rem;font-weight:650}
+.budget-list .tag{font-size:.875rem}
+.budget-list .find{max-width:205px}
+.budget-list .controls{max-width:100%}
+.budget-list .picker{max-width:100%}
+.service-signal{--accent:var(--green);padding:18px;margin-bottom:20px;border-radius:14px;border:1px solid #cee6d9;background:#f0f8f3}
+.service-signal.due{--accent:#97521b;background:#fffaef;border-color:#f0d8af}
+.service-signal h3{margin:8px 0 2px;font-size:1.4rem;line-height:1.3}
+.service-signal p,.next-action,.service-contact{font-size:.93rem;overflow-wrap:anywhere}
+.service-signal .payment{font-weight:550;margin-top:5px;color:#8f460c}
+.service-signal .row,.service-signal .link{margin-top:12px}
+.service-contact{margin-top:10px}
+.next-action{margin-top:12px;padding-top:12px;border-top:1px solid #162c2420}
+.next-action .sub{margin-top:4px;color:#47574f}
+.period .between{flex-wrap:wrap}
+@media(max-width:1180px){
+  .expiry-cards{gap:15px;margin-bottom:16px}
+  .expiry-card{padding:16px 18px}
+}
+@media(max-width:780px){
+  .expiry-cards{grid-template-columns:1fr;gap:12px}
+  .expiry-card{padding:15px 17px}
+  .expiry-value strong,.budget-total strong{font-size:1.62rem}
+  .expiry-title{margin-top:4px;font-size:1.08rem}
+  .expiry-link,.expiry-detail,.expiry-label{font-size:.875rem}
+  .range-info{gap:6px;padding:13px 15px}
+  .range-info b{align-items:flex-start}
+  .budget-list .find{max-width:none}
+  .budget-list .picker{flex:1 1 11rem}
+  .budget-list tr[data-action]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:12px 8px;padding:17px}
+  .budget-list td:first-child{grid-column:1/-1;margin:0;padding-right:15px}
+  .budget-list td:last-child{top:26px}
+  .budget-list .tag{white-space:normal}
+  .budget-list td:nth-child(2),.budget-list td:nth-child(4){grid-column:1}
+  .budget-list td:nth-child(2):before,.budget-list td:nth-child(3):before,.budget-list td:nth-child(4):before,.budget-list td:nth-child(5):before{display:block;color:var(--muted);margin-bottom:3px;font-size:.81rem}
+  .budget-list td:nth-child(2):before{content:'Partner'}
+  .budget-list td:nth-child(3):before{content:'Saldo / dekking'}
+  .budget-list td:nth-child(4):before{content:'Uiterste actie'}
+  .budget-list td:nth-child(5):before{content:'Actie aftersales'}
+  .budget-list td{overflow-wrap:anywhere;font-size:.9rem}
+  .budget-total .tabs button{padding-inline:10px}
+  .service-signal{padding:15px}
+}
+@media(max-width:360px){.expiry-link{grid-column:1/-1;grid-row:5;justify-self:start;margin-top:4px}}
+@media print{.expiry-cards,.budget-total .tabs{display:none}}
 

@@ -1,11 +1,12 @@
 import {icon as I} from './icons.js';
 import {seed} from './demo.js';
-import {partners,staff,stages,outcomes,types,dateNow,days,months,diff,terminal,deadline,live,eligible,canMail,titleOf,findCustomer,createCase,uniqueContract,confirmOrder,delivery,validatePeriod,queue,calendar,message} from './engine.js';
+import {partners,staff,stages,outcomes,types,dateNow,days,months,diff,terminal,deadline,live,eligible,canMail,titleOf,findCustomer,createCase,uniqueContract,confirmOrder,delivery,validatePeriod,queue,calendar,message,
+  expiringContracts,expiringBudgets,budgetSoon,budgetOverview,budgetAction,serviceResponses,updateService,recordService,reconcilePeriod} from './engine.js';
 
 const $=s=>document.querySelector(s), drawer=$('#drawer'), pop=$('#popup');
 const h=value=>String(value??'').replace(/[<>&"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[k]));
 const sqlite=document.documentElement.dataset.store==='sqlite', storeKey='aerts.pilot.v1';
-let data, version=0, busy=false, today=dateNow(), actor='Warre', route='today', filter='', partner='', query='', team='', currentId='', currentTab='sales', currentTask='', tasks=[], timer;
+let data, version=0, busy=false, today=dateNow(), actor='Warre', route='today', filter='', partner='', query='', team='', currentId='', currentPeriod='', currentTab='sales', currentTask='', tasks=[], timer;
 const fmt=(s,opt={day:'numeric',month:'short',year:'numeric'})=>s?new Date(s+'T12:00:00Z').toLocaleDateString('nl-BE',opt):'Onbekend';
 const euros=v=>v==null?'Onbekend':v.toLocaleString('nl-BE',{style:'currency',currency:'EUR',minimumFractionDigits:Number.isInteger(v)?0:2});
 const cap=s=>s[0].toUpperCase()+s.slice(1);
@@ -25,9 +26,8 @@ const match=d=>eq([user(d).name,user(d).email,d.customerId,d.id,d.contractNo,d.f
 const when=date=>date===today?'Vandaag':date===days(today,-1)?'Gisteren':date.slice(0,4)!==today.slice(0,4)?fmt(date):fmt(date,{day:'numeric',month:'short'});
 const itemsNow=()=>data.cases.filter(d=>live(d,today));
 const allPeriods=()=>data.cases.filter(d=>d.stage==='active'&&!d.terminated).flatMap(d=>d.periods.map(p=>({p,d})));
-const budgetSoon=(d,p)=>eligible(d,p,today)&&months(deadline(p),-3)<=today;
 const balance=p=>p.type==='bedrag'?euros(p.balance):types[p.type];
-const money=items=>euros(items.reduce((sum,{p})=>sum+(p.type==='bedrag'?(p.balance||0):0),0));
+const money=items=>euros(budgetOverview(items).available);
 const listButton=(d,tab='sales')=>`data-action="case" data-v="${h(d.id)}" data-tab="${tab}"`;
 const person=d=>`<div class="person">${avatar(user(d).name)}<div><b>${h(user(d).name)}</b><small>${h(titleOf(d))}</small></div></div>`;
 const tabs=(values,key,v)=>`<div class="tabs">${Object.entries(values).map(([id,label])=>button(label,key,id,'',v===id?'selected':'')).join('')}</div>`;
@@ -108,37 +108,95 @@ function searchbox(placeholder){
 function taskPanel(compact){
   const shown=tasks.filter(t=>(!team||t.team===team)&&(!filter||filter===t.owner)&&match(t.d));
   const rows=shown.slice(0,compact?6:undefined).map(t=>tr(`data-action="task" data-v="${h(t.key)}"`,[
-    person(t.d),`<span class="taskname">${t.code==='alarm'?I('AlarmClock',17):''}${h(t.name)}</span>`,
+    person(t.d),`<span class="taskname">${t.code==='alarm'?I('AlarmClock',17):''}${h(t.name)}</span>${t.p&&eligible(t.d,t.p,today)?`<small>${h(balance(t.p))} · Uiterste actie ${fmt(deadline(t.p))}</small>`:''}`,
     tag(t.team,t.team==='Aftersales'?'aqua':'violet'),h(t.owner),
     `<span class="${t.when<today?'late':'now'}">${when(t.when)}</span>`]));
   return `<section class="panel">${toolbar(`${compact?'Open taken':'Takenlijst'} <span class="number">${shown.length}</span>`,
     (!compact?sel('filter','Eigenaar',{'':'Alle medewerkers',...Object.fromEntries(staff.map(s=>[s,s]))},filter):'')+
     tabs({'':'Alles',Verkoop:'Verkoop',Aftersales:'Aftersales'},'team',team))}
-    ${rows.length?table(['Klant & fiets','Actie','Team','Eigenaar','Uiterlijk',''],rows):empty('Geen open taken','Alle taken in deze selectie zijn afgewerkt.')}
+    ${rows.length?table(['Klant & fiets','Actie','Team','Eigenaar','Taakdatum',''],rows):empty('Geen open taken','Alle taken in deze selectie zijn afgewerkt.')}
     ${compact&&shown.length>6?`<div class="foot">${button('Alle taken bekijken','alltasks','','','link')}</div>`:''}</section>`;
 }
+function expiryCards(){
+  const contracts=expiringContracts(data,today), periods=expiringBudgets(data,today);
+  const {available,count,unknown}=budgetOverview(periods);
+  const urgent=contracts.filter(d=>diff(today,d.end)<=28).length;
+  return `<div class="expiry-cards">
+    <button class="expiry-card sales-card" data-action="soon" data-v="contracts">
+      <span class="expiry-label">${I('FileText',18)}Verkoop</span>
+      <span class="expiry-title">Contracten binnen 3 maanden</span>
+      <span class="expiry-value"><strong>${contracts.length}</strong> ${contracts.length===1?'contract loopt af':'contracten lopen af'}</span>
+      <span class="expiry-detail">${urgent} binnen 4 weken</span>
+      <span class="expiry-link">Contracten bekijken</span>
+    </button>
+    <button class="expiry-card service-card" data-action="soon" data-v="service">
+      <span class="expiry-label">${I('Wrench',18)}Aftersales</span>
+      <span class="expiry-title">Onderhoud binnen 3 maanden</span>
+      <span class="expiry-value"><strong>${euros(available)}</strong> nog beschikbaar</span>
+      <span class="expiry-detail">${periods.length} ${periods.length===1?'periode vervalt':'periodes vervallen'} · ${count} met saldo${unknown?' · '+unknown+' onbekend':''}</span>
+      <span class="expiry-link">Budgetten opvolgen</span>
+    </button>
+  </div>`;
+}
+const rangeLabel=()=>fmt(today)+' t.e.m. '+fmt(months(today,3));
+const remaining=date=>date===today?'Vandaag':diff(today,date)===1?'Morgen':diff(today,date)+' dagen';
+const partnerFilter=()=>sel('partner','Leasepartner',{'':'Alle partners',...Object.fromEntries(partners.map(s=>[s,s]))},partner);
 function casePanel(){
-  const c=route==='contracts';
-  const choices=c?{'':'Alle contracten','28':'Binnen 4 weken','90':'Binnen 90 dagen','180':'Binnen 180 dagen',past:'Afgelopen',active:'Actief'}:{'':'Alle fases',...stages};
+  const c=route==='contracts',soon=c&&filter==='soon';
+  const choices=c?{'':'Alle contracten',soon:'Binnen 3 maanden','28':'Binnen 4 weken','180':'Binnen 180 dagen',past:'Afgelopen',active:'Actief'}:{'':'Alle fases',...stages};
   if(c&&filter.includes('-'))choices[filter]=fmt(filter+'-01',{month:'long',year:'numeric'});
-  const items=data.cases.filter(d=>match(d)&&(c?d.stage==='active'&&(!filter||(filter==='past'?d.end&&d.end<today:live(d,today)&&(filter==='active'||(filter.includes('-')?d.end.startsWith(filter):diff(today,d.end)<=Number(filter))))):(!filter||filter===d.stage)));
+  const items=soon?expiringContracts(data,today).filter(match):data.cases.filter(d=>match(d)&&(c?d.stage==='active'&&(!filter||(filter==='past'?d.end&&d.end<today:live(d,today)&&(filter==='active'||(filter.includes('-')?d.end.startsWith(filter):diff(today,d.end)<=Number(filter))))):(!filter||filter===d.stage)));
   if(c)items.sort((a,b)=>(a.end<today)-(b.end<today)||a.end.localeCompare(b.end));
-  const options=sel('filter',c?'Termijn':'Fase',choices,filter)+sel('partner','Leasepartner',{'':'Alle partners',...Object.fromEntries(partners.map(s=>[s,s]))},partner);
-  return `<section class="panel">${toolbar('Overzicht '+tag(items.length),searchbox('Zoeken…')+options)}
-    ${table(['Klant & fiets','Leasepartner',c?'Contractnr.':'Interesse',c?'Einddatum':'Verkoper',c?'Vervalt over':'Fase',''],items.map(d=>tr(listButton(d,c?'renew':'sales'),[
+  const options=sel('filter',c?'Termijn':'Fase',choices,filter)+partnerFilter();
+  const header=soon?`<div class="range-info sales-card"><b>${I('FileText')} Verkoop · Contracten binnen 3 maanden</b><span>Contracteinde van ${rangeLabel()}</span></div>`:'';
+  return header+`<section class="panel">${toolbar((soon?'Hernieuwing ':'Overzicht ')+tag(items.length),searchbox('Zoeken.')+options)}
+    ${table(['Klant & fiets','Leasepartner',c?'Contractnr.':'Interesse',c?'Contracteinde':'Verkoper',c?'Resterend':'Fase',...(soon?['Opvolging']:[]),''],items.map(d=>tr(listButton(d,c?'renew':'sales'),[
       person(d),h(d.partner),c?h(d.contractNo||'Ontbreekt'):tag(d.heat,d.heat==='Heet'?'orange':''),
-      c?fmt(d.end):h(d.seller),c?(!live(d,today)?tag(phase(d)):tag(diff(today,d.end)+' dagen',diff(today,d.end)<=28?'orange':'mint')):tag(phase(d),d.stage==='active'?'mint':d.stage==='confirmed'?'violet':'')
+      c?fmt(d.end):h(d.seller),c?(!live(d,today)?tag(phase(d)):tag(remaining(d.end),diff(today,d.end)<=28?'orange':'mint')):tag(phase(d),d.stage==='active'?'mint':d.stage==='confirmed'?'violet':''),
+      ...(soon?[`${h(terminal(d)?outcomes[d.renewal]:tasks.find(t=>t.d===d&&t.tab==='renew')?.name||outcomes[d.renewal])}<small>${h(d.seller)}</small>`]:[])
     ])))}</section>`;
+}
+function deadlineLabel(p){
+  const limit=deadline(p);
+  return limit===p.end?'Budget vervalt':limit===p.submitBy?'Uiterste indiening':'Uiterste factuurdatum';
+}
+function serviceOwner(d,p){
+  return tasks.find(t=>t.d===d&&t.p===p&&t.code!=='bill')?.owner||p.owner||'Berten';
+}
+function budgetRow({d,p}){
+  const limit=deadline(p), action=budgetAction(d,p,today), valid=eligible(d,p,today);
+  const positive=valid&&p.type==='bedrag'&&p.balance>0;
+  const upcoming=p.appointment||p.followUp;
+  const note=valid&&d.end<today?'Na contracteinde':d.contractNo||d.id;
+  return tr(`data-action="period" data-v="${h(d.id)}" data-period="${h(p.id)}"`,[
+    person(d),`${h(d.partner)}<small>${h(note)}</small>`,
+    `<b class="${positive?'available':''}">${h(balance(p))}</b><small>${!valid?'Niet beschikbaar':p.checked?'Controle '+fmt(p.checked,{day:'numeric',month:'short'}):'Nog te controleren'}</small>`,
+    `<b class="${valid&&diff(today,limit)<=28?'late':''}">${fmt(limit)}</b><small>${deadlineLabel(p)}${valid?' · '+remaining(limit):''}</small>`,
+    `${tag(action,positive&&budgetSoon(d,p,today)&&!p.appointment&&p.response!=='declined'?'orange':valid?'mint':'')}<small>${h(serviceOwner(d,p))}${valid&&upcoming?' · '+fmt(upcoming):''}</small>`
+  ]);
 }
 function servicePanel(){
   const list=allPeriods().sort((a,b)=>deadline(a.p).localeCompare(deadline(b.p)));
   const valid=list.filter(({d,p})=>eligible(d,p,today));
-  const soon=valid.filter(({d,p})=>budgetSoon(d,p));
-  const status=(d,p)=>p.status==='closed'?'Afgerond':p.status==='transferred'?'Overgedragen':!deadline(p)?'Controle nodig':deadline(p)<today?'Vervallen':!eligible(d,p,today)?'Controle nodig':p.type==='bedrag'&&p.balance==null?'Saldo nakijken':p.appointment?'Ingepland':budgetSoon(d,p)?'Binnen 3 maanden':'Lopend';
-  const list2=list.filter(({d,p})=>match(d)&&(!filter||(filter==='soon'?budgetSoon(d,p):filter==='after'?d.end<today&&eligible(d,p,today):filter==='check'?['Controle nodig','Saldo nakijken'].includes(status(d,p)):filter==='valid'?eligible(d,p,today):!eligible(d,p,today))));
-  return stats([['Beschikbaar saldo',money(valid)],['Binnen 3 maanden',money(soon)],['Periodes na contract',valid.filter(({d})=>d.end<today).length],['Goedgekeurd verbruik',euros(list.reduce((n,{p})=>n+p.approved,0))]])+
-  `<section class="panel">${toolbar('Budgetperiodes',searchbox('Zoeken…')+sel('filter','Selectie',{'':'Alle periodes',valid:'Geldig',soon:'Binnen 3 maanden',after:'Na contracteinde',check:'Te controleren',other:'Overige'},filter))}
-    ${table(['Klant & fiets','Partner','Saldo / dekking','Uiterste actie','Status',''],list2.map(({d,p})=>tr(`data-action="period" data-v="${h(d.id)}" data-period="${h(p.id)}"`,[person(d),h(d.partner),h(balance(p)),fmt(deadline(p)),tag(status(d,p),budgetSoon(d,p)?'orange':'')])))}<p class="hint">De bedragen komen uit de laatste controles. Pakketten, onbeperkte dekking en onbekende saldi tellen niet mee in het saldo.</p></section>`;
+  const soon=filter==='soon'||filter==='positive';
+  const base=(soon?expiringBudgets(data,today):list).filter(({d,p})=>{
+    if(!match(d))return false;
+    const ok=eligible(d,p,today);
+    if(filter==='after')return d.end&&d.end<today&&ok;
+    if(filter==='check')return !['closed','transferred'].includes(p.status)&&(!ok||(p.type==='bedrag'&&p.balance==null));
+    if(filter==='valid')return ok;
+    if(filter==='other')return !ok;
+    return true;
+  });
+  const selected=filter==='positive'?base.filter(({p})=>p.type==='bedrag'&&p.balance>0):base;
+  const totals=budgetOverview(base);
+  const header=soon?`<div class="range-info service-card"><b>${I('Wrench')} Aftersales · Onderhoud binnen 3 maanden</b><span>Uiterste actie van ${rangeLabel()}</span></div>
+    <div class="budget-total"><div><strong>${euros(totals.available)}</strong> nog beschikbaar <small>${totals.count} met saldo · ${totals.unknown} met onbekend saldo</small></div>
+    ${tabs({soon:'Alle periodes ('+base.length+')',positive:'Met saldo ('+totals.count+')'},'choose',filter)}</div>`:
+    stats([['Beschikbaar saldo',money(valid)],['Binnen 3 maanden',money(expiringBudgets(data,today))],['Periodes na contract',valid.filter(({d})=>d.end<today).length],['Goedgekeurd verbruik',euros(list.reduce((n,{p})=>n+(p.approved||0),0))]]);
+  return header+`<section class="panel budget-list">${toolbar('Budgetperiodes '+tag(selected.length),searchbox('Zoeken.')+sel('filter','Selectie',{'':'Alle periodes',valid:'Geldig',soon:'Binnen 3 maanden',positive:'Met saldo binnen 3 maanden',after:'Na contracteinde',check:'Te controleren',other:'Overige'},filter)+partnerFilter())}
+    ${table(['Klant & fiets','Partner','Restsaldo / dekking','Uiterste actie','Actie aftersales',''],selected.map(budgetRow))}
+    <p class="hint">De vroegste datum voor het budget, de factuur of de indiening telt. Het totaal omvat enkel bekende restsaldi uit de laatste portaalcontrole. Afspraken reserveren geen budget.</p></section>`;
 }
 function companies(){
   const names=[...new Set(data.cases.map(d=>d.company).filter(Boolean))].sort();
@@ -161,7 +219,7 @@ function reports(){
     <h2 class="spaced">Contracten die aflopen</h2>${stats([30,60,90,180].map(n=>['Binnen '+n+' dagen',itemsNow().filter(d=>diff(today,d.end)<=n).length]))}`;
 }
 function paint(){
-  $('#screen').innerHTML=route==='today'?agenda()+taskPanel(true):route==='tasks'?taskPanel(false):route==='service'?servicePanel():route==='companies'?companies():route==='reports'?reports():casePanel();
+  $('#screen').innerHTML=route==='today'?expiryCards()+agenda()+taskPanel(true):route==='tasks'?taskPanel(false):route==='service'?servicePanel():route==='companies'?companies():route==='reports'?reports():casePanel();
 }
 
 // Dossierzijpaneel en formulieren
@@ -178,13 +236,14 @@ function modal(title,content){
   pop.innerHTML=`<div class="dialogtitle"><h2>${h(title)}</h2>${tiny('Sluiten','close','','X')}</div><div class="inside">${content}</div>`;
   if(!pop.open)pop.showModal();pop.scrollTop=0;
 }
-function showCase(id,tab='sales',task=''){
+function showCase(id,tab='sales',task='',period=''){
+  currentPeriod=period||tasks.find(t=>t.key===task)?.p?.id||'';
   currentId=id;currentTab=tab;currentTask=task;
   pop.close();
   const d=dossier(id),u=user(d),t=getTask();
   const opened=d.stage==='active';
   const sections=opened?{sales:'Dossier',service:'Onderhoud',renew:'Hernieuwing',log:'Historiek'}:{sales:'Dossier',log:'Historiek'};
-  const taskBox=t?`<section class="focus"><b>${I('ListChecks',19)} ${h(t.name)}</b><span>${t.owner} · ${fmt(t.when)}</span>${button('Taak beheren','manage',t.key,'','link')}</section>`:'';
+  const taskBox=t?`<section class="focus"><b>${I('ListChecks',19)} ${h(t.name)}</b><span>${h(t.owner)} · ${fmt(t.when)}</span>${button('Taak beheren','manage',t.key,'','link')}</section>`:'';
   drawer.innerHTML=`<div class="dialogtitle"><span>${h(d.id)} &nbsp; / &nbsp; ${h(phase(d))}</span>${tiny('Sluiten','close','','X')}</div>
     <div class="identity">${avatar(u.name)}<div><h2>${h(u.name)}</h2><p>${h(titleOf(d))} · ${h(d.partner)}</p></div>${tiny('Klant bewerken','editUser','','Pencil')}</div>
     ${tabs(sections,'tab',tab)}<div class="inside">${taskBox}${tab==='sales'?sales(d,u):tab==='renew'?renew(d,u):tab==='service'?service(d):historyView(d)}</div>`;
@@ -206,7 +265,7 @@ function sales(d,u){
       (d.offers.length?form('approve',check('Akkoord van de leasepartner','partner',d.approval.partner)+check('Akkoord van de klant','client',d.approval.client),'Akkoorden bewaren'):''));
     progress+=`<div class="row">${button('Aanvraag wijzigen','editLead','','Pencil')}${button('Verloren melden','lose','','','link')}</div>`;
   }else progress=summary('Dossier afgesloten',expl(d.reason||'Geen verkoop.'));
-  return progress+summary('Klantgegevens',facts([['Tilroy-ID',u.id],['Werkgever bij aanvraag',d.company],['E-mailadres',u.email],['Telefoon',u.phone],['Verkoper',d.seller],['Interesse',d.heat],['Nieuwe lease per mail',u.marketing?'Toegestaan':'Geblokkeerd'],['Service per mail',u.service?'Toegestaan':'Geblokkeerd']])+
+  return (delivered?serviceNotice(d):'')+progress+summary('Klantgegevens',facts([['Tilroy-ID',u.id],['Werkgever bij aanvraag',d.company],['E-mailadres',u.email],['Telefoon',u.phone],['Verkoper',d.seller],['Interesse',d.heat],['Nieuwe lease per mail',u.marketing?'Toegestaan':'Geblokkeerd'],['Service per mail',u.service?'Toegestaan':'Geblokkeerd']])+
     button('Extra fiets voor deze klant','new',u.id,'Plus'))+(other.length?summary('Andere dossiers van deze klant',other.map(x=>`<button class="line" ${listButton(x)}>${h(titleOf(x))} ${tag(phase(x))}${I('ChevronRight')}</button>`).join('')):'')+
     (offers&&d.stage!=='offer'?summary('Tilroy-offertes',offers):'');
 }
@@ -223,18 +282,67 @@ function renew(d,u){
     d.announced?'Bekijk de laatste reactie en de offerte. Geen antwoord? Mail de klant persoonlijk.':'Bekijk de actuele offerte en bereid een persoonlijk voorstel voor.';
   return `<section class="signal ${activeAlarm?'alert':''}"><b>${I('AlarmClock')} ${activeAlarm?'Alarm · 4 weken voor contracteinde':terminal(d)?'Opvolging afgerond':today>d.end?'Contract afgelopen':'Volgende leasefiets'}</b><h2>${fmt(d.end)}</h2>${expl(msg)}</section>`+
   facts([['Aankondiging vanaf',fmt(months(d.end,-3))],['Alarm voor verkoop',fmt(alarm)],['Laatste voorstel',d.announced?fmt(d.announced):'Nog niet geregistreerd'],['Reactie',outcomes[d.renewal]]])+
-  (next?button('Open vervolgdossier '+next.id,'case',next.id,'Bike','primary'):`<div class="row">${!terminal(d)?button('Mailvoorbeeld','mail','renew','Mail'):''}${!terminal(d)?button('Vervolgdossier maken','successor','','Plus','primary'):''}</div>${summary('Klantreactie',form('reply',
+  serviceNotice(d)+(next?button('Open vervolgdossier '+next.id,'case',next.id,'Bike','primary'):`<div class="row">${!terminal(d)?button('Mailvoorbeeld','mail','renew','Mail'):''}${!terminal(d)?button('Vervolgdossier maken','successor','','Plus','primary'):''}</div>${summary('Klantreactie',form('reply',
     choose('Reactie op het voorstel','renewal',Object.fromEntries(Object.entries(outcomes).filter(([k])=>k!=='linked')),d.renewal)+grid(inpt('Afspraak (optioneel)','appointment',d.renewalVisit,'date'),inpt('Notitie','text')),'Reactie opslaan'))}`
   )+expl('Een offerte mag vooraf. Bestellen kan vanaf '+fmt(d.end)+'. Ook bij € 0 budget blijft verkoop actief.');
 }
+function serviceSignal(d,p,compact=false){
+  const valid=eligible(d,p,today), soon=budgetSoon(d,p,today);
+  const action=budgetAction(d,p,today),limit=deadline(p);
+  const reviewFirst=p.type==='bedrag'&&(p.balance==null||!p.checked)||p.type!=='bedrag'&&!p.appointment;
+  const showWork=valid&&p.appointment&&p.appointment<=today;
+  const hasMoney=valid&&p.type==='bedrag'&&p.balance>0;
+  const amount=hasMoney?euros(p.balance)+' nog te benutten':valid&&p.balance===0?'Geen budget meer beschikbaar':p.type==='bedrag'?'Restsaldo onbekend':balance(p);
+  const contact=user(d);
+  const owing=Math.max(0,Math.round(((p.invoiced||0)-(p.paid||0))*100)/100);
+  const manual=valid&&p.type==='bedrag'&&!p.checked;
+  const explain=p.awaitingInvoice?'Registreer de factuur bij de leasepartner en bevestig het nieuwe restsaldo.':
+    p.appointment?'Controleer de uitvoering en de factuur voor de deadline.':
+    p.type==='bedrag'&&p.balance==null?'Vraag het actuele saldo op in het dealerportaal.':
+    p.response==='declined'?'De klant wenst geen onderhoud. Er volgt geen contacttaak voor deze periode.':
+    p.balance===0?'Er is geen restsaldo om te benutten.':
+    action==='Restsaldo opvolgen'?'Controleer of de klant het resterende bedrag nog kan gebruiken voor bijkomend onderhoud.':
+    manual||p.type!=='bedrag'?'Controleer de dekking en voorwaarden in het dealerportaal.':
+    'Bespreek het nodige onderhoud met de klant. Plan de beurt en dien de factuur tijdig in bij '+d.partner+'.';
+  const followup=p.appointment?'Afspraak op '+fmt(p.appointment):p.followUp?'Opvolgen op '+fmt(p.followUp):'';
+  return `<section class="service-signal ${soon?'due':''}"><div class="between"><b>${I('Wrench',17)} Aftersales</b>${tag(serviceOwner(d,p),'mint')}</div>
+    <h3>${h(valid?amount:action)}</h3>
+    <p>${h(deadlineLabel(p))} op <b>${fmt(limit)}</b>${valid?' · '+remaining(limit):''}</p>
+    ${valid&&d.end<today?' <p>Geldig na contracteinde</p>':''}
+    ${valid?`<div class="next-action"><b>${h(action)}</b>${followup?' · '+h(followup):''}${compact?'':expl(explain)}</div>`:''}
+    ${owing?`<p class="payment">Nog te ontvangen van ${h(d.partner)} · ${euros(owing)}</p>`:''}
+    ${compact?button('Budget opvolgen','periodSelect',p.id,'Wrench','link'):
+      `${valid?`<div class="service-contact">${h(contact.phone||contact.email||'Geen contactgegevens')} · ${contact.service&&contact.email?'Servicemail toegestaan':'Servicemail geblokkeerd'}</div>`:''}
+      <div class="row">
+      ${showWork?button('Beurt uitgevoerd','serviceDone','','Wrench','primary'):''}
+      ${valid&&p.balance!==0&&!p.awaitingInvoice?button('Opvolging registreren','followService',p.id,'CalendarCheck2',reviewFirst||showWork?'soft':'primary'):''}
+      ${button('Controle registreren','periodEdit',p.id,'Pencil',!valid||p.balance===0||p.awaitingInvoice||reviewFirst&&!showWork?'primary':'soft')}
+      </div>`}
+  </section>`;
+}
+function serviceNotice(d){
+  const active=d.periods.find(p=>budgetSoon(d,p,today)&&(p.balance!==0||p.awaitingInvoice||p.invoiced>p.paid));
+  return active?serviceSignal(d,active,true):'';
+}
 function service(d){
-  return `<div class="between"><h3>Budgetperiodes</h3>${button('Periode toevoegen','periodEdit','','Plus')}</div>`+
-    d.periods.map(p=>`<section class="period"><div class="between"><b>${h(balance(p))}</b>${tag(p.status==='closed'?'Afgesloten':p.status==='transferred'?'Overgedragen':budgetSoon(d,p)?'Binnen 3 maanden':eligible(d,p,today)?'Geldig':'Te controleren',budgetSoon(d,p)?'orange':'mint')}</div>
-    ${facts([['Begin',fmt(p.start)],['Geldig tot',fmt(p.end)],['Uiterste actie',fmt(deadline(p))],['Portaalcontrole',p.checked?fmt(p.checked)+' · '+p.by:'Nog te controleren'],['Afspraak',p.appointment?fmt(p.appointment):'Geen afspraak'],['Na contracteinde',p.afterEnd?'Bevestigd':'Geen bevestiging'],['Goedgekeurd',euros(p.approved)],['Factuur / betaald',euros(p.invoiced)+' / '+euros(p.paid)]])}
-    ${button('Controle registreren','periodEdit',p.id,'Pencil','primary')}</section>`).join('')+
+  const ordered=[...d.periods].sort((a,b)=>Number(b.id===currentPeriod)-Number(a.id===currentPeriod)||
+    Number(budgetSoon(d,b,today))-Number(budgetSoon(d,a,today))||Number(eligible(d,b,today))-Number(eligible(d,a,today))||deadline(a).localeCompare(deadline(b)));
+  return (ordered.length?serviceSignal(d,ordered[0]):'')+
+    `<div class="between"><h3>Budgetperiodes</h3>${button('Periode toevoegen','periodEdit','','Plus')}</div>`+
+    ordered.map((p,i)=>`<section class="period"><div class="between"><b>${h(balance(p))}</b>${tag(p.status==='closed'?'Afgesloten':p.status==='transferred'?'Overgedragen':budgetSoon(d,p,today)?'Binnen 3 maanden':eligible(d,p,today)?'Geldig':'Te controleren',budgetSoon(d,p,today)?'orange':'mint')}</div>
+    ${facts([['Begin',fmt(p.start)],['Geldig tot',fmt(p.end)],['Uiterste actie',fmt(deadline(p))],['Portaalcontrole',p.checked?fmt(p.checked)+' · '+p.by:'Nog te controleren'],['Afspraak',p.appointment?fmt(p.appointment):'Geen afspraak'],['Na contracteinde',p.afterEnd?'Bevestigd':'Geen bevestiging'],['Goedgekeurd',euros(p.approved)],['Factuur / betaald',euros(p.invoiced)+' / '+euros(p.paid)],['Contact',serviceResponses[p.response||'open']+(p.contactOn&&p.response!=='open'?' · '+fmt(p.contactOn):'')],['Contracteinde',fmt(d.end)],...(p.contactNote?[['Contactnotitie',p.contactNote]]:[])])}
+    ${i?button('Periode bekijken','periodSelect',p.id,'Eye'):''}</section>`).join('')+
     summary('Werkplaats',expl('Laatste uitgevoerde beurt · '+(d.lastService?fmt(d.lastService):'Nog geen beurt geregistreerd'))+
-    `<div class="row">${button('Beurt uitgevoerd','serviceDone','','Wrench')}${button('Onderhoudsmail','mail','service','Mail')}</div>`)+
+    `<div class="row">${ordered[0]?.appointment&&ordered[0].appointment<=today&&eligible(d,ordered[0],today)?'':button('Beurt uitgevoerd','serviceDone','','Wrench')}${button('Onderhoudsmail','mail','service','Mail')}</div>`)+
     expl('Controleer saldo, voorwaarden en factuurtermijn in het dealerportaal. Een afspraak reserveert geen budget.');
+}
+function followService(d,p){
+  modal('Opvolging aftersales',form('followService',
+    expl(user(d).name+' · '+balance(p)+' · Uiterste actie op '+fmt(deadline(p)))+
+    grid(choose('Verantwoordelijke','owner',staff,serviceOwner(d,p)),choose('Klantcontact','response',serviceResponses,p.response||'open'),
+      inpt('Opnieuw contacteren op','followUp',p.followUp,'date'),inpt('Geplande beurt','appointment',p.appointment,'date'))+
+    inpt('Contactnotitie','contactNote',p.contactNote)+
+    expl('Bij een afspraak vervalt de terugbeltaak. Een afspraak verandert het restsaldo niet.'),'Opvolging bewaren',p.id));
 }
 function historyView(d){
   return button('Notitie toevoegen','note','','Plus')+`<div class="timeline">${[...d.history].reverse().sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<div><small>${fmt(x.date)} · ${h(x.by)}</small><p>${h(x.text)}</p></div>`).join('')}</div>`;
@@ -255,7 +363,7 @@ function newCase(id='',prev=null){
 function periodForm(d,pid){
   const p=d.periods.find(p=>p.id===pid)||{type:'bedrag',start:d.start,end:'',status:'open'};
   modal(pid?'Onderhoudsbudget controleren':'Budgetperiode toevoegen',form('period',
-    expl('Vul de gegevens uit het portaal in. Laat het saldo leeg als het nog onbekend is.')+
+    expl('Vul het actuele restsaldo uit het dealerportaal in, ook na een factuur. Laat het saldo leeg als het onbekend is.')+
     grid(choose('Dekking','type',types,p.type),inpt('Bevestigd saldo (€)','balance',p.balance??'','number'),
     inpt('Start periode','start',p.start,'date','required'),inpt('Vervaldatum','end',p.end,'date','required'),
     inpt('Uiterste indiening','submitBy',p.submitBy,'date'),inpt('Uiterste factuurdatum','invoiceBy',p.invoiceBy,'date'))+
@@ -311,7 +419,7 @@ document.addEventListener('submit',async e=>{
   const v=Object.fromEntries([...new FormData(f)].map(([k,s])=>[k,s.trim()]));
   const db=structuredClone(data);
   let d=db.cases.find(x=>x.id===currentId),tab=currentTab,finish='',tip='Wijzigingen opgeslagen',task=currentTask;
-  const old=d, t=getTask();
+  const old=d, t=getTask();let period=currentPeriod;
   busy=true;
   try{
     if(action==='new'){
@@ -327,7 +435,7 @@ document.addEventListener('submit',async e=>{
         d.previousId=id;old.renewal='linked';log(old,'Vervolgdossier '+d.id+' aangemaakt.');
       }
       log(d,id?'Nieuwe aanvraag via '+id:'Aanvraag geregistreerd.');
-      db.cases.unshift(d);tab='sales';task='';tip='Dossier '+d.id+' aangemaakt';
+      db.cases.unshift(d);tab='sales';period='';task='';tip='Dossier '+d.id+' aangemaakt';
     }else if(action==='settings'){
       db.testDate=v.date===dateNow()?'':v.date;
       finish='settings';tip='Pilotinstellingen toegepast';
@@ -368,14 +476,25 @@ document.addEventListener('submit',async e=>{
         Object.assign(d,props,{terminated:!!v.terminated});log(d,d.terminated?'Contract stopgezet.':'Contract bijgewerkt.');
       }
       task='';
+    }else if(action==='followService'){
+      const p=d.periods.find(x=>x.id===id);
+      updateService(d,p,v,today);
+      log(d,'Aftersales · '+p.owner+' · '+serviceResponses[p.response]+
+        (p.appointment?' · Beurt op '+fmt(p.appointment):p.followUp?' · Opvolgen op '+fmt(p.followUp):'')+
+        (v.contactNote?' · '+v.contactNote:''));
+      tab='service';period=id;task='';tip='Opvolging bewaard';
     }else if(action==='period'){
       const orig=d.periods.find(x=>x.id===id);
-      if(orig&&(orig.balance!==(v.type==='bedrag'&&v.balance!==''?Number(v.balance):null)||orig.type!==v.type)&&!v.checked)throw Error('Bevestig de portaalcontrole bij een aangepast saldo of pakket.');
+      const cleared=v.type==='bedrag'&&v.balance===''&&orig?.balance!=null;
+      if(orig&&((!cleared&&orig.balance!==(v.type==='bedrag'&&v.balance!==''?Number(v.balance):null))||orig.type!==v.type)&&!v.checked)throw Error('Bevestig de portaalcontrole bij een aangepast saldo of pakket.');
       if(!orig&&v.type==='bedrag'&&v.balance!==''&&!v.checked)throw Error('Bevestig de portaalcontrole of laat het saldo leeg.');
       if(d.periods.some(x=>x.id!==id&&x.status==='open'&&v.status==='open'&&x.start<=v.end&&x.end>=v.start))throw Error('Deze periode overlapt met een bestaande open periode.');
-      const p=validatePeriod({...v,id:id||'P-'+Date.now(),balance:v.balance===''?null:Number(v.balance),afterEnd:!!v.afterEnd,
-        approved:Number(v.approved),invoiced:Number(v.invoiced),paid:Number(v.paid),by:v.checked?actor:(orig?.by||''),checked:v.checked?today:(orig?.checked||'')});
+      const p=validatePeriod({...orig,...v,id:id||'P-'+Date.now(),
+        followUp:v.appointment?'':orig?.followUp||'',balance:v.balance===''?null:Number(v.balance),afterEnd:!!v.afterEnd,
+        approved:Number(v.approved),invoiced:Number(v.invoiced),paid:Number(v.paid),by:v.checked?actor:cleared?'':(orig?.by||''),checked:v.checked?today:cleared?'':(orig?.checked||'')},d);
+      reconcilePeriod(p,orig,v.checked);
       if(orig)Object.assign(orig,p);else d.periods.push(p);
+      period=p.id;
       log(d,'Onderhoud tot '+fmt(p.end)+' bijgewerkt. '+balance(p)+'. '+(v.checked?'Portaal gecontroleerd.':''));
       tab='service';
     }else if(action==='reply'){
@@ -388,6 +507,7 @@ document.addEventListener('submit',async e=>{
       if(!t||t.key!==id)throw Error('De taak is intussen gewijzigd.');
       if(v.done&&!v.text)throw Error('Noteer eerst de uitkomst.');
       d.assign??={};d.assign[id]=v.owner;
+      if(t.p&&t.code!=='bill')d.periods.find(p=>p.id===t.p.id).owner=v.owner;
       if(v.done){closeTask(d,id,v.text);task=''}
       log(d,t.name+' · '+v.owner+' · '+(v.done?'afgerond':'toegewezen')+'. '+v.text);
     }else if(action==='note'){
@@ -401,13 +521,12 @@ document.addEventListener('submit',async e=>{
       tip='Simulatie opgeslagen. Geen mail verzonden.';
     }else if(action==='serviceDone'){
       if(v.date>today||v.date<d.start||(d.lastService&&v.date<d.lastService))throw Error('Kies een geldige onderhoudsdatum.');
-      d.lastService=v.date;
-      d.periods.forEach(p=>{if(p.appointment&&p.appointment<=v.date)p.appointment=''});
+      recordService(d,v.date);
       log(d,'Onderhoud uitgevoerd op '+fmt(v.date)+'. '+v.text);
     }else throw Error('Onbekende actie.');
     await persist(db);
     if(finish==='settings')actor=v.actor;
-    pop.close();render();if(!finish)showCase(d.id,tab,task);toast(tip);
+    pop.close();render();if(!finish)showCase(d.id,tab,task,period);toast(tip);
   }catch(error){err.textContent=error.message;err.scrollIntoView({block:'nearest'});}
   finally{busy=false;}
 });
@@ -430,15 +549,18 @@ function click(e){
   const d=dossier(currentId);
   switch(act){
     case 'menu':document.body.classList.toggle('menu');break;
-    case 'go':go(v);break;
+    case 'go':go(v,['contracts','service'].includes(v)?'soon':'');break;
+    case 'soon':go(v,'soon');break;
     case 'close':(pop.open?pop:drawer).close();break;
     case 'settings':document.body.classList.remove('menu');settings();break;
     case 'now':pop.querySelector('[name=date]').value=dateNow();break;
     case 'task':{const t=tasks.find(t=>t.key===v);if(t)showCase(t.d.id,t.tab,v);break;}
     case 'case':showCase(v,el.dataset.tab||'sales');break;
-    case 'period':showCase(v,'service');periodForm(dossier(v),el.dataset.period);break;
+    case 'period':showCase(v,'service','',el.dataset.period);break;
+    case 'periodSelect':showCase(currentId,'service','',v);break;
+    case 'followService':followService(d,d.periods.find(p=>p.id===v));break;
     case 'periodEdit':periodForm(d,v);break;
-    case 'tab':showCase(currentId,v,currentTask);break;
+    case 'tab':showCase(currentId,v,currentTask,currentPeriod);break;
     case 'team':team=v;paint();break;
     case 'choose':filter=v;paint();break;
     case 'alltasks':{const keep=team;go('tasks');team=keep;paint();break;}
@@ -456,12 +578,12 @@ function click(e){
     case 'manage':manage(getTask());break;
     case 'note':modal('Notitie toevoegen',form('note',inpt('Contactmoment of notitie','text','','text','required')));break;
     case 'lose':modal('Verkoop afsluiten',form('lose',choose('Reden','reason',['Andere winkel','Budget','Werkgever gestopt','Timing','Geen interesse','Onbekend']),'Afsluiten'));break;
-    case 'serviceDone':modal('Onderhoud afmelden',form('serviceDone',inpt('Datum uitvoering','date',today,'date','required')+inpt('Werkbon of verrichting','text')));break;
+    case 'serviceDone':modal('Onderhoud afmelden',form('serviceDone',inpt('Datum uitvoering','date',today,'date','required')+inpt('Werkbon of verrichting','text'),'Onderhoud afmelden'));break;
     case 'reset':modal('Testgegevens terugzetten?',form('reset',expl('Alle pilotwijzigingen verdwijnen. Deze stap kan je niet ongedaan maken.'),'Ja, terugzetten'));break;
     case 'weekly':{
-      const list=allPeriods().filter(({p,d})=>budgetSoon(d,p)).sort((a,b)=>deadline(a.p).localeCompare(deadline(b.p)));
-      modal('Weekoverzicht aftersales',expl('Open periodes in de laatste drie kalendermaanden · '+money(list)+' bekend saldo. Dit overzicht wordt niet verstuurd.')+
-        (list.map(({p,d})=>`<button class="line" data-action="period" data-v="${h(d.id)}" data-period="${h(p.id)}">${person(d)}<span>${fmt(deadline(p))}<small>${h(balance(p))}</small></span></button>`).join('')||empty('Geen aflopende periodes','')));break;}
+      const list=expiringBudgets(data,today);
+      modal('Weekoverzicht aftersales',expl('Uiterste actie van '+rangeLabel()+' · '+money(list)+' bekend restsaldo. Dit overzicht wordt niet verstuurd.')+
+        (list.map(({p,d,limit})=>`<button class="line" data-action="period" data-v="${h(d.id)}" data-period="${h(p.id)}">${person(d)}<span>${fmt(limit)} · ${h(balance(p))}<small>${h(budgetAction(d,p,today))}</small></span></button>`).join('')||empty('Geen aflopende periodes','')));break;}
     case 'export':exportCSV();break;
   }
 }

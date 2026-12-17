@@ -20,6 +20,15 @@ npm start
 
 Open [http://127.0.0.1:4177/](http://127.0.0.1:4177/) in je browser. Laat het terminalvenster open. Druk op **Ctrl+C** om te stoppen. De melding `ExperimentalWarning` over SQLite mag je bij Node.js 22.17 negeren.
 
+## Twee aparte overzichten voor de komende drie maanden
+
+Open op **Vandaag** een van de twee tegels. Beide periodes lopen van vandaag tot en met dezelfde datum drie kalendermaanden verder, of tot de laatste dag van die maand als die datum ontbreekt.
+
+- **Contracten binnen 3 maanden** toont de lopende contracten op einddatum. Klik op een rij voor de hernieuwing. Het alarm vier weken voor de einddatum blijft actief bij een leeg onderhoudsbudget.
+- **Onderhoud binnen 3 maanden** toont geldige, open budgetperiodes. De vroegste datum voor verval, facturatie of indiening bepaalt de volgorde. Na contracteinde blijft de periode zichtbaar als de geldigheid bevestigd is. Kies **Met saldo** voor de positieve restbedragen. Pakketten, onbeperkte dekking en onbekende saldi tellen niet mee in het totaal.
+
+Open een onderhoudsrij voor het bedrag, de uiterste actie en de verantwoordelijke. Kies **Opvolging registreren** voor klantcontact, een terugbelmoment of een afspraak. Gebruik **Beurt uitgevoerd** na de werken en **Controle registreren** voor de factuur, de betaling en het resterende portaalbedrag. Laat het saldo leeg als je het nog niet kent. Een afspraak of betaling vermindert het geregistreerde saldo niet automatisch.
+
 ## Probeer drie dossiers
 
 1. Klik in het **4-wekenalarm** bij **Noor Peeters** op **Lease opvolgen**. Ga naar **Hernieuwing**. Noteer haar reactie onder **Klantreactie** of kies **Vervolgdossier maken**.
