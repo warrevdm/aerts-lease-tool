@@ -1,9 +1,11 @@
+import {creditState,registerCredit} from './credit.js';
 import {deadline,eligible,months,diff,days,findCustomer,staff,canMail,updateService,validatePeriod,reconcilePeriod} from './engine.js';
 
 const cents = v => Math.round((v||0)*100);
 const total = (list,key) => list.reduce((sum,row)=>sum+cents(row[key]),0)/100;
 export const defaultOwner=data=>staff.includes(data.budgetOwner)?data.budgetOwner:'Berten';
 export const stageLabels={
+  collect:'Inning controleren',transit:'Ontvangst nakijken',book:'Tegoed op Tilroy-fiche zetten',posted:'Tegoed geboekt',
   contact:'Klant contacteren',callback:'Opnieuw contacteren',planned:'Onderhoud gepland',
   verify:'Saldo controleren',invoice:'Onderhoud factureren',payment:'Betaling opvolgen',
   later:'Later opvolgen',declined:'Geen onderhoud gewenst',expired:'Termijn verstreken',done:'Afgerond'
@@ -18,6 +20,7 @@ export function budgetRows(data,day) {
     for(const p of d.periods||[]){
       const limit=deadline(p), owed=Math.max(0,cents(p.invoiced)-cents(p.paid))/100;
       if(p.start>day||(p.type!=='bedrag'&&!owed&&!p.awaitingInvoice))continue;
+      const amounts=creditState(p);
       const valid=eligible(d,p,day)&&p.type==='bedrag', closed=d.terminated||['closed','transferred'].includes(p.status);
       const balance=valid&&Number.isFinite(p.balance)&&p.balance>=0?p.balance:null;
       const left=limit?diff(day,limit):null;
@@ -27,7 +30,7 @@ export function budgetRows(data,day) {
       let stage,when='',action;
       if(p.awaitingInvoice){stage='invoice';when=p.workOn||day;}
       else if(owed&&(closed||!valid||balance===0||p.response==='declined')){stage='payment';when=p.paymentCheck||day;}
-      else if(closed||balance===0){stage='done';}
+      else if(closed||balance===0){stage=amounts.credited?'posted':'done';}
       else if(expired){stage='expired';}
       else if(!valid){stage='verify';action='Geldigheid controleren';when=day;}
       else if(p.appointment){stage='planned';when=p.appointment;if(when<=day)action='Uitvoering nakijken';}
@@ -36,18 +39,22 @@ export function budgetRows(data,day) {
       else if(p.followUp){stage='callback';when=p.followUp;}
       else if(!soon){stage='later';when=months(limit,-3);}
       else {
-        stage='contact';when=day;
-        if(p.response==='attempt')action='Opnieuw contacteren';
+        stage='collect';when=day;
+        if(p.response==='attempt'){stage='contact';action='Opnieuw contacteren';}
         else if(p.workOn&&p.invoiced>0)action='Restsaldo opvolgen';
-        else if(p.response==='contact')action='Afspraak vastleggen';
+        else if(p.response==='contact'){stage='contact';action='Afspraak vastleggen';}
       }
-      const due=paymentDue||!!(when&&when<=day&&stage!=='later');
+      let due=paymentDue||!!(when&&when<=day&&stage!=='later');
       // Een latere betaalcontrole mag een eerdere actie op het restsaldo niet uitstellen.
-      if(owed&&((paymentDue&&stage==='contact')||(!when||when>day)&&(!p.paymentCheck||p.paymentCheck<=when))){stage='payment';when=p.paymentCheck||day;action='Betaling opvolgen';}
+      if(owed&&((paymentDue&&['contact','collect'].includes(stage))||(!when||when>day)&&(!p.paymentCheck||p.paymentCheck<=when))){stage='payment';when=p.paymentCheck||day;action='Betaling opvolgen';}
+      if(amounts.toBook>0||amounts.inTransit>0){
+        stage=amounts.toBook>0?'book':'transit'; action=stageLabels[stage];
+        when=p.creditEntries.at(-1).date;due=true;
+      }
       const owner=p.owner||defaultOwner(data);
-      rows.push({d,p,u,owner,limit,valid,balance,owed,left,soon,urgent,stage,when,due,
+      rows.push({...amounts,d,p,u,owner,limit,valid,balance,owed,left,soon,urgent,stage,when,due,
         key:JSON.stringify([d.id,p.id]),action:action||stageLabels[stage],
-        late:due&&!!when&&when<day, paymentDue,expired});
+        late:due&&!!when&&when<day&&!['book','transit'].includes(stage), paymentDue,expired});
     }
   }
   return rows.sort(priority);
@@ -59,13 +66,14 @@ export function priority(a,b){
 }
 export function budgetTotals(rows){
   const due=rows.filter(r=>r.due),soon=rows.filter(r=>r.soon),urgent=rows.filter(r=>r.urgent);
-  return {available:total(rows,'balance'),soon:total(soon,'balance'),urgent:total(urgent,'balance'),owed:total(rows,'owed'),
+  return {claimed:total(rows,'claimed'),received:total(rows,'received'),credited:total(rows,'credited'),inTransit:total(rows,'inTransit'),toBook:total(rows,'toBook'),rejected:total(rows,'rejected'),
+    available:total(rows,'balance'),soon:total(soon,'balance'),urgent:total(urgent,'balance'),owed:total(rows,'owed'),
     due:due.length,late:due.filter(r=>r.late).length,soonCount:soon.length,urgentCount:urgent.length,
     paymentCount:rows.filter(r=>r.owed>0).length,open:rows.filter(r=>r.balance>0).length};
 }
 export const views={
   due:'Vandaag te doen',all:'Alle open budgetten',soon:'Binnen 3 maanden',urgent:'Binnen 14 dagen',
-  contact:'Te contacteren',callback:'Terugbellen',planned:'Afspraken',invoice:'Te factureren',payment:'Nog te ontvangen',
+  collect:'Inning controleren',transit:'Nog te innen',book:'Op fiche te zetten',posted:'Tegoed geboekt',contact:'Contact opnemen',callback:'Terugbellen',planned:'Afspraken',invoice:'Te factureren',payment:'Open onderhoudsfacturen',
   verify:'Portaalcontrole',after:'Na contracteinde',later:'Later opvolgen',declined:'Geen onderhoud gewenst',
   expired:'Termijn verstreken',done:'Afgerond',any:'Alle periodes'
 };
@@ -73,6 +81,10 @@ export function inView(row,view,day){
   switch(view){
     case 'due': return row.due;
     case 'all': return row.balance>0;
+    case 'collect':return row.valid&&row.balance>0&&row.p.checked&&row.p.checked<=day&&!row.p.awaitingInvoice&&!row.p.appointment&&!row.inTransit&&!row.toBook&&row.p.response!=='declined';
+    case 'transit':return row.inTransit>0;
+    case 'book':return row.toBook>0;
+    case 'posted':return row.credited>0;
     case 'soon': return row.soon;
     case 'urgent': return row.urgent;
     case 'callback':return row.valid&&row.balance>0&&!!row.p.followUp&&row.p.response!=='declined';
@@ -112,7 +124,9 @@ export function saveBudget(data,key,kind,v,day,actor){
   const {p,d,u,valid,balance,owner}=row;
   const next={...p};
   let text='', serviceDate;
-  if(kind==='owner'){
+  if(['claim','receipt','credit','rejected'].includes(kind)){
+    text=registerCredit(data,row,next,kind,v,day,actor);
+  }else if(kind==='owner'){
     changeOwner(d,next,v.owner);
     text='Budget toegewezen aan '+v.owner+'.';
   }else if(kind==='contact'){

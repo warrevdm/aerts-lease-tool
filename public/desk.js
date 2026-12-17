@@ -10,7 +10,7 @@ const reason=p=>!limits(p)?'Budget vervalt':limits(p)===p.submitBy?'Indienen uit
 const contactResults={attempt:'Niet bereikt',contact:'Contact gehad',appointment:'Afspraak gemaakt',declined:'Geen onderhoud gewenst'};
 
 export function createDesk(ui){
-  const {h,I,fmt,euros,button,avatar,selectOpts,inpt,choose,grid,check,empty,modal,toast,showCase,download}=ui;
+  const {h,I,fmt,euros,button,avatar,selectOpts,inpt,choose,grid,check,empty,modal,toast,showCase,download,profile}=ui;
   const $=s=>document.querySelector(s);
   let filters=defaults(),selected='',tab='',mobileDetail=false,rows=[],filtered=[],list=[],day,actor,data;
   const narrow=()=>window.matchMedia('(max-width: 880px)').matches;
@@ -24,15 +24,18 @@ export function createDesk(ui){
   const dateText=s=>s===day?'Vandaag':s===days(day,1)?'Morgen':s===days(day,-1)?'Gisteren':short(s);
   const timeLeft=r=>r.left==null?'Datum ontbreekt':r.left<0?'Termijn verstreken':r.left===0?'Vandaag':r.left===1?'Morgen':'Nog '+r.left+' dagen';
   const money=(r)=>r.balance!=null?euros(r.balance):r.valid?'Onbekend':'Geen geldig saldo';
-  const autoTab=r=>filters.view==='payment'||['invoice','payment'].includes(r.stage)?'finance':
-    filters.view==='verify'||['verify','done','expired'].includes(r.stage)?'check':
-    r.stage==='planned'&&r.when<=day?'work':'contact';
+  const autoTab=r=>filters.view==='payment'?'finance':
+    ['book','transit','posted','collect'].includes(filters.view)?'credit':
+    filters.view==='verify'?'check':
+    ['invoice','payment'].includes(r.stage)?'finance':
+    ['verify','done','expired'].includes(r.stage)?'check':
+    ['planned','callback','contact','declined'].includes(r.stage)?(r.stage==='planned'&&r.when<=day?'work':'contact'):'credit';
   function selectRows(){
     const term=filters.search.trim().toLocaleLowerCase('nl-BE');
     filtered=rows.filter(({d,p,u,owner,balance})=>
       (!filters.customer||d.customerId===filters.customer)&&(!filters.partner||d.partner===filters.partner)&&(!filters.owner||owner===filters.owner)&&
       (!Number(filters.min)||(balance!=null&&balance>=Number(filters.min)))&&
-      (!term||[u.name,u.email,u.phone,d.contractNo,d.id,d.partner,d.company,d.customerId,d.frame,p.invoice,titleOf(d)].join(' ').toLocaleLowerCase('nl-BE').includes(term)));
+      (!term||[u.name,u.email,u.phone,d.contractNo,d.id,d.partner,d.company,d.customerId,d.frame,p.invoice,...(p.creditEntries||[]).map(e=>e.reference),titleOf(d)].join(' ').toLocaleLowerCase('nl-BE').includes(term)));
     list=filtered.filter(r=>inView(r,filters.view,day));
     if(filters.sort==='amount')list.sort((a,b)=>(b.balance||0)-(a.balance||0));
     if(filters.sort==='deadline')list.sort((a,b)=>(a.limit||'9999').localeCompare(b.limit||'9999'));
@@ -46,7 +49,8 @@ export function createDesk(ui){
       ['due','ListChecks','Vandaag te doen',f.due,f.late?f.late+' te laat':'Geen achterstand'],
       ['all','Banknote','Alle open budgetten',euros(f.available),count(f.open)],
       ['soon','CalendarClock','Binnen 3 maanden',euros(f.soon),euros(f.urgent)+' binnen 14 dagen'],
-      ['payment','FileCheck2','Nog te ontvangen',euros(f.owed),count(f.paymentCount)+' met open factuur']
+      ['transit','Hourglass','Nog te innen',euros(f.inTransit),'Al aangevraagd'],
+      ['book','Contact','Op fiche te zetten',euros(f.toBook),euros(f.credited)+' al geboekt']
     ];
     return `<div class="bd-metrics">${cells.map(([k,icon,label,value,caption])=>`<button data-action="desk-view" data-v="${k}" aria-pressed="${filters.view===k}">
       <span>${I(icon,18)} ${label}</span><b>${value}</b><small>${caption}</small></button>`).join('')}</div>`;
@@ -54,7 +58,7 @@ export function createDesk(ui){
   function controls(){
     const options=Object.fromEntries(Object.entries(views).map(([v,label])=>[v,label+' ('+filtered.filter(r=>inView(r,v,day)).length+')']));
     const search=`<label class="find">${I('Search',18)}<input type="search" id="budgetSearch" aria-label="Zoek in de werklijst" placeholder="Klant, fiets of factuur…" value="${h(filters.search)}"></label>`;
-    const chips=['urgent','contact','callback','planned','invoice','verify'];
+    const chips=['urgent','collect','posted','verify','planned','payment'];
     return `<div class="bd-tools">
       ${filters.customer?`<div class="bd-customer">${I('UserRound',17)} <b>${h(data.customers.find(u=>u.id===filters.customer)?.name)}</b> ${action('Alle klanten','customers','','X','link')}</div>`:''}
       <div class="bd-bar">${filterSelect('view','Werklijst',options)}${search}${action('Filters'+(scope()?' ('+scope()+')':''),'filters','','SlidersHorizontal',filters.expanded?'primary':'soft')}
@@ -71,14 +75,16 @@ export function createDesk(ui){
   function item(r){
     const {d,p,u,stage,late,when,limit}=r;
     const bill=filters.view==='payment'||(stage==='payment'&&(!r.balance||filters.view==='due'));
-    const status=bill?'Betaling opvolgen':r.action;
+    const creditView=['transit','book','posted'].includes(filters.view)?filters.view:filters.view==='due'?stage:'';
+    const value={transit:r.inTransit,book:r.toBook,posted:r.credited}[creditView];
+    const status=bill?'Betaling opvolgen':creditView==='transit'?'Ontvangst nakijken':creditView==='posted'?'Tegoed geboekt':r.action;
     const attention=r.urgent||late;
-    const note=late?'Te laat · '+short(when):stage==='callback'||stage==='planned'?dateText(when):
+    const note=late?'Te laat · '+short(when):['book','transit'].includes(stage)?'Sinds '+short(when):stage==='callback'||stage==='planned'?dateText(when):
       bill?p.invoice||'Factuur':limit?short(limit):'Te controleren';
     return `<button type="button" class="bd-item" data-action="desk-pick" data-v="${h(r.key)}" aria-pressed="${r.key===selected}">
       ${avatar(u.name)}<span class="bd-client"><b>${h(u.name)}</b><small>${h(d.partner)} · ${h(titleOf(d))}</small>
       <span class="bd-stage ${stage}">${h(status)}</span></span>
-      <span class="bd-right"><b>${h(bill?euros(r.owed):money(r))}</b>${bill?'<small>Te ontvangen</small>':''}<small class="${attention?'bd-late':''}">${h(note)}</small></span>
+      <span class="bd-right"><b>${h(bill?euros(r.owed):value!=null?euros(value):money(r))}</b>${bill?'<small>Te ontvangen</small>':''}<small class="${attention?'bd-late':''}">${h(note)}</small></span>
     </button>`;
   }
   function form(r,kind,fields,label,skip=true){
@@ -141,6 +147,36 @@ export function createDesk(ui){
         (p.type==='bedrag'?`<div class="bd-recheck" hidden>${inpt('Nieuw restsaldo (€)','balance','','number')}${hint('Laat leeg zolang het nieuwe saldo niet bekend is.')}${check('Restsaldo in portaal bevestigd','checked')}</div>`:'')+
         inpt('Notitie','note'),'Facturatie bewaren');
   }
+
+  function creditFields(r){
+    const {d,p,u,balance,toBook,inTransit,credited}=r;
+    const pending=inTransit>0||toBook>0;
+    const ledger=`<div class="bd-ledger"><div><small>Geïnd</small><b>${euros(r.received)}</b></div>
+      <div><small>Op fiche te zetten</small><b>${euros(toBook)}</b></div><div><small>Geboekt</small><b>${euros(credited)}</b></div></div>`;
+    const profile=`<div class="bd-profile">${I('Contact',19)}<span><b>${h(u.name)}</b> · Tilroy-ID ${h(u.id)}<small>${u.tilroySource==='api'?'Gekoppeld via de API':u.tilroySource==='demo'?'Voorbeeldkoppeling':'Fiche manueel controleren'}</small></span>${action('Klantenfiche','profile',u.id,'','link')}</div>`;
+    const entry=(kind,amount,ref,confirm,label,tip='')=>form(r,kind,
+      (tip?hint(tip):'')+grid(inpt('Bedrag (€)','amount',amount,'number','required'),inpt(ref,'reference','','text','required'))+
+      check(confirm,'confirmed',false,true),label,false);
+    let work='';
+    if(toBook)work+=entry('credit',toBook,'Boekingsreferentie in Tilroy','Ik heb het tegoed op de juiste Tilroy-fiche gecontroleerd.','Boeking bevestigen',
+      'Zet '+euros(toBook)+' in Tilroy op de fiche van '+u.name+' ('+u.id+'). Noteer daarna de boekingsreferentie.');
+    if(inTransit){
+      work+=entry('receipt',inTransit,'Betaalreferentie','Ik heb de ontvangst bij Aerts gecontroleerd.','Ontvangst registreren',
+        'Nog te ontvangen van '+d.partner+' voor klanttegoed · '+euros(inTransit)+'. Je kan ook een deelbetaling registreren.');
+      work+=`<details class="bd-refusal"><summary>Volledig of deels afgewezen</summary>${entry('rejected',inTransit,'Weigeringsreferentie','De leasepartner heeft dit bedrag geweigerd.','Weigering registreren','Controleer nadien het saldo opnieuw in het portaal.')}</details>`;
+    }
+    if(!pending){
+      if(r.valid&&balance>0&&p.checked&&p.checked<=day&&!p.appointment&&!p.awaitingInvoice){
+        work=entry('claim',balance,'Aanvraagreferentie','De leasepartner staat klanttegoed toe en ik heb het nieuwe restsaldo gecontroleerd.','Aanvraag registreren',
+          'Controleer de voorwaarden bij '+d.partner+'. Registreer hier enkel het bedrag dat je al hebt aangevraagd voor klanttegoed.')+
+          `<p class="bd-hint" data-remaining>Restsaldo na aanvraag · ${euros(0)}</p>`;
+      }else if(p.awaitingInvoice||p.appointment)work=hint('Er loopt al een onderhoudsbeurt. Controleer eerst de afspraak of factuur.');
+      else if(credited&&(balance===0||!r.valid))work=hint('Het geïnde bedrag staat op de klantenfiche.');
+      else work=hint('Voor een nieuwe aanvraag heb je een geldig en gecontroleerd saldo nodig.')+action('Budget bekijken','tab','check','Banknote');
+    }
+    return profile+ledger+work+hint('De pilot bewaart je registratie lokaal. Aanvragen en boekingen voer je zelf uit bij de leasepartner en in Tilroy.')+
+      (p.creditEntries?.length?`<div class="timeline">${p.creditEntries.slice().reverse().map(e=>`<div><small>${fmt(e.date)} · ${h(e.by)}</small><p>${({claim:'Aangevraagd',receipt:'Geïnd',credit:'Op fiche geboekt',rejected:'Geweigerd'})[e.kind]} · ${euros(e.cents/100)} · ${h(e.reference)}</p></div>`).join('')}</div>`:'');
+  }
   function logFields(r){
     const history=[...r.d.history].reverse().filter(e=>e.periodId===r.p.id).sort((a,b)=>b.date.localeCompare(a.date));
     return form(r,'note',noteBox('Notitie bij deze budgetperiode'),'Notitie toevoegen',false)+
@@ -149,9 +185,9 @@ export function createDesk(ui){
   function details(r){
     const {d,p,u,owner,limit,stage,late}=r,activeTab=tab||autoTab(r);
     const related=rows.filter(other=>other.d.customerId===d.customerId&&other.balance>0);
-    const sections={contact:'Contact',check:'Budget',work:'Beurt',finance:'Facturatie',log:'Historiek'};
-    const body={contact:contactFields,check:checkFields,work:workFields,finance:financeFields,log:logFields};
-    const dueLabel=r.when&&['planned','callback','payment','invoice'].includes(stage)?' · '+fmt(r.when):'';
+    const sections={credit:'Tegoed',contact:'Contact',check:'Budget',work:'Beurt',finance:'Facturatie',log:'Historiek'};
+    const body={credit:creditFields,contact:contactFields,check:checkFields,work:workFields,finance:financeFields,log:logFields};
+    const dueLabel=['book','transit'].includes(stage)?' · Sinds '+fmt(r.when):r.when&&['planned','callback','payment','invoice'].includes(stage)?' · '+fmt(r.when):'';
     const task=stage==='invoice'&&r.expired?'Termijn verstreken. Controleer de factuur bij de leasepartner.':r.action+dueLabel;
     return `<section class="panel bd-detail" aria-label="Budgetdossier">
       <div class="bd-header">
@@ -178,7 +214,7 @@ export function createDesk(ui){
       <div class="bd-split">
         <section class="panel bd-list">
           <div class="bd-heading"><h2>Werklijst <span class="number">${list.length}</span></h2>
-          <span>${filters.view==='payment'?euros(t.owed)+' te ontvangen':euros(t.available)+' beschikbaar'}</span></div>
+          <span>${({payment:euros(t.owed)+' te ontvangen',transit:euros(t.inTransit)+' te innen',book:euros(t.toBook)+' te boeken',posted:euros(t.credited)+' geboekt'})[filters.view]||euros(t.available)+' beschikbaar'}</span></div>
           <div class="bd-items">${list.length?list.map(item).join(''):empty('Geen dossiers in deze lijst','Wijzig je filters of bekijk alle periodes.')+action('Alle periodes bekijken','showAll','','ListChecks')}</div>
         </section>
         ${r?details(r):`<section class="panel bd-detail">${empty('Geen dossier geselecteerd','Kies een budget uit de werklijst.')}</section>`}
@@ -209,8 +245,8 @@ export function createDesk(ui){
   function useView(view){
     filters.view=view;selected='';tab='';mobileDetail=false;redraw();
   }
-  function openView(view='due'){
-    filters=defaults();filters.view=view;selected='';tab='';mobileDetail=false;
+  function openView(view='due',key=''){
+    filters=defaults();filters.view=view;selected=key;tab=key?'credit':'';mobileDetail=!!key;
   }
   function preview(r){
     const {u,d,p}=r;
@@ -234,23 +270,26 @@ Aerts Action Bike`;
       const sum=k=>euros(list.reduce((n,r)=>n+Math.round((r.p[k]||0)*100),0)/100);
       return `<section class="bd-partner"><h3>${h(name)}</h3><span>${s.due} te doen</span>
       <dl><div><dt>Beschikbaar</dt><dd>${euros(s.available)}</dd></div><div><dt>Binnen 3 maanden</dt><dd>${euros(s.soon)}</dd></div>
+      <div><dt>Nog te innen</dt><dd>${euros(s.inTransit)}</dd></div><div><dt>Geïnd voor tegoed</dt><dd>${euros(s.received)}</dd></div>
+      <div><dt>Op fiche te zetten</dt><dd>${euros(s.toBook)}</dd></div><div><dt>Geboekt tegoed</dt><dd>${euros(s.credited)}</dd></div>
       <div><dt>Gefactureerd</dt><dd>${sum('invoiced')}</dd></div><div><dt>Goedgekeurd</dt><dd>${sum('approved')}</dd></div>
-      <div><dt>Ontvangen</dt><dd>${sum('paid')}</dd></div><div><dt>Nog te ontvangen</dt><dd>${euros(s.owed)}</dd></div></dl></section>`;
+      <div><dt>Betaalde facturen</dt><dd>${sum('paid')}</dd></div><div><dt>Nog te ontvangen</dt><dd>${euros(s.owed)}</dd></div></dl></section>`;
     });
     modal('Budgetrapport',hint('Stand op '+fmt(day)+'. Alle periodes met de huidige zoekterm en filters, ongeacht de gekozen werklijst.')+
       `<div class="bd-report"><b>${euros(t.available)} beschikbaar</b>${hint(euros(t.urgent)+' binnen 14 dagen · '+euros(t.soon)+' binnen 3 maanden. Deze bedragen maken deel uit van het beschikbare saldo.')}
-      ${hint(euros(t.owed)+' te ontvangen van de leasepartners.')}</div>`+
+      ${hint(euros(t.inTransit)+' aangevraagd en nog te innen · '+euros(t.received)+' geïnd, waarvan '+euros(t.toBook)+' te boeken en '+euros(t.credited)+' op fiche geboekt.')}${hint(euros(t.owed)+' te ontvangen voor onderhoudsfacturen.')}</div>`+
       (figures.join('')||empty()));
   }
   function exportRows(){
     if(!list.length){toast('Geen dossiers om te exporteren.');return;}
-    download([['Klant','Fiets','Dossier','Contract','Leasepartner','Beheerder','Actie','Actiedatum','Saldo','Vervaldatum budget','Uiterste actie','Contracteinde','Portaalcontrole','Terugbellen','Afspraak','Factuurreferentie','Gefactureerd','Ingediend','Goedgekeurd','Ontvangen','Nog te ontvangen','Betaling nakijken'],
-      ...list.map(({d,u,p,owner,when,action,balance,limit,owed})=>[u.name,titleOf(d),d.id,d.contractNo,d.partner,owner,action,dateLabel(when),fmtMoney(balance),dateLabel(p.end),dateLabel(limit),dateLabel(d.end),dateLabel(p.checked),dateLabel(p.followUp),dateLabel(p.appointment),p.invoice,fmtMoney(p.invoiced),dateLabel(p.submittedOn),fmtMoney(p.approved),fmtMoney(p.paid),fmtMoney(owed),dateLabel(p.paymentCheck)])]);
+    download([['Klant','Fiets','Dossier','Contract','Leasepartner','Beheerder','Actie','Actiedatum','Saldo','Vervaldatum budget','Uiterste actie','Contracteinde','Portaalcontrole','Terugbellen','Afspraak','Factuurreferentie','Gefactureerd','Ingediend','Goedgekeurd','Ontvangen','Nog te ontvangen','Betaling nakijken','Tilroy-ID','Aangevraagd voor tegoed','Nog te innen','Geïnd','Op fiche te zetten','Geboekt op fiche','Geweigerd','Referenties'],
+      ...list.map(({d,u,p,owner,when,action,balance,limit,owed,claimed,inTransit,received,toBook,credited,rejected})=>[u.name,titleOf(d),d.id,d.contractNo,d.partner,owner,action,dateLabel(when),fmtMoney(balance),dateLabel(p.end),dateLabel(limit),dateLabel(d.end),dateLabel(p.checked),dateLabel(p.followUp),dateLabel(p.appointment),p.invoice,fmtMoney(p.invoiced),dateLabel(p.submittedOn),fmtMoney(p.approved),fmtMoney(p.paid),fmtMoney(owed),dateLabel(p.paymentCheck),u.id,...[claimed,inTransit,received,toBook,credited,rejected].map(fmtMoney),(p.creditEntries||[]).map(e=>e.reference).join(' / ')])]);
   }
   function click(id,value){
     const r=current();
     switch(id){
       case 'view':useView(value);return;
+      case 'profile':profile(value);return;
       case 'filters':filters.expanded=!filters.expanded;redraw({keep:true});return;
       case 'reset':{const v=filters.view;filters=defaults();useView(v);return;}
       case 'showAll':filters=defaults();useView('any');return;
@@ -277,6 +316,10 @@ Aerts Action Bike`;
       filters[id==='budgetSearch'?'search':'min']=x.value;
       redraw();const after=$('#'+id);after.focus({preventScroll:true});if(pos!=null)after.setSelectionRange(pos,pos);
     }
+    if(x.name==='amount'&&x.closest('[data-kind=claim]')){
+      const rest=(Math.round(current().balance*100)-Math.round(Number(x.value)*100))/100;
+      $('.bd [data-remaining]').textContent=rest<0?'Bedrag is hoger dan het saldo':'Restsaldo na aanvraag · '+euros(rest);
+    }
     if(x.name==='invoiced'&&x.closest('.bd-detail')&&$('.bd-recheck'))$('.bd-recheck').hidden=!(Number(x.value)>(current().p.invoiced||0));
   }
   function change(x){
@@ -288,6 +331,9 @@ Aerts Action Bike`;
     const index=list.findIndex(r=>r.key===key);
     const other=next&&list.length>1?list[(index+1)%list.length]?.key:'';
     tab='';selected=other||key;
+    if(['claim','receipt','credit','rejected'].includes(kind)){
+      filters=defaults();filters.view=kind==='claim'?'transit':kind==='receipt'?'book':kind==='credit'?'posted':'any';tab=kind==='rejected'?'check':'credit';
+    }
     if(kind==='work'&&!next)tab='finance';
     if(kind==='note'&&!next)tab='log';
     if(kind==='check'&&!next)tab='check';

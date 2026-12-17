@@ -64,7 +64,7 @@ export function seed(today) {
     const existing = typeof name === 'number'
     const customerId = existing ? customers[name].id : 'T-' + (20124 + customers.length)
     if (!existing) customers.push({
-      id: customerId, name, email: name.toLowerCase().replaceAll(' ', '.') + '@example.com',
+      id: customerId, name, demo: true, email: name.toLowerCase().replaceAll(' ', '.') + '@example.com',
       phone: '', company, marketing: ![4, 10, 15, 23, 27].includes(i), service: ![11, 18, 30].includes(i)
     })
     const expired = due === 'afgelopen'
@@ -118,7 +118,15 @@ export function seed(today) {
       }
       // Verschillende stappen in de werkvoorraad op de eerste dag van de pilot.
       const record = (date, text) => history.push({ periodId: period.id, date, by: 'Berten', text })
-      if (name === 'Lotte Wouters') {
+      if (name === 'Wout Maes') {
+        period.creditEntries = [
+          {kind:'claim',cents:12500,reference:'DEMO-A-18',date:day(-4),by:'Berten'},
+          {kind:'receipt',cents:10000,reference:'DEMO-O-18',date:day(-1),by:'Berten'}
+        ]
+        period.checked=day(-4)
+        record(day(-4),'Voorbeeld · € 125 aangevraagd voor klanttegoed.')
+        record(day(-1),'Voorbeeld · € 100 ontvangen. Boeking op de klantenfiche controleren.')
+      } else if (name === 'Lotte Wouters') {
         period.submitBy = day(12)
       } else if (name === 'Younes El Amrani' || name === 'Frauke Hermans') {
         const dueToday = name === 'Younes El Amrani'

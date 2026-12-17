@@ -39,7 +39,7 @@ test('De werkvoorraad gebruikt de eerste deadline, inclusief vandaag, dag 14 en 
   assert.equal(byId(rows, 'factuur').limit, '2027-12-14');
   assert.equal(byId(rows, 'indienen').limit, '2027-12-15');
   for (const id of ['nu', 'factuur', 'indienen', 'schrikkeldag']) {
-    assert.equal(byId(rows, id).stage, 'contact');
+    assert.equal(byId(rows, id).stage, 'collect');
     assert.equal(byId(rows, id).due, true);
   }
   assert.equal(byId(rows, 'buiten').stage, 'later');
@@ -93,8 +93,8 @@ test('Na contracteinde telt alleen uitdrukkelijk bevestigd budget, zolang de per
     lease('geen contract', {}, { end: '' }),
   ), today);
   assert.equal(byId(rows, 'geldig').balance, 14.15);
-  assert.equal(byId(rows, 'geldig').stage, 'contact');
-  assert.deepEqual(rows.filter(r => r.stage === 'contact').map(r => r.d.id), ['geldig']);
+  assert.equal(byId(rows, 'geldig').stage, 'collect');
+  assert.deepEqual(rows.filter(r => r.stage === 'collect').map(r => r.d.id), ['geldig']);
   assert.equal(budgetTotals(rows).available, 14.15);
   assert.equal(budgetTotals(rows).soon, 14.15);
 });
@@ -126,7 +126,7 @@ test('De budgetwerkruimte laat brongegevens en hernieuwingstaken intact', () => 
   assert.equal(before.length, 1);
   const rows = budgetRows(data, today);
   assert.equal(budgetTotals(rows).available, 54);
-  assert.equal(byId(rows, 'andere fiets').stage, 'contact');
+  assert.equal(byId(rows, 'andere fiets').stage, 'collect');
   assert.deepEqual(data, snapshot);
   assert.deepEqual(sales(), before);
   const { available, soon, urgent, owed, due } = budgetTotals([]);

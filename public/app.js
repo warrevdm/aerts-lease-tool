@@ -1,3 +1,5 @@
+import {createTilroy} from './tilroy-ui.js';
+import {creditState} from './credit.js';
 import {icon as I} from './icons.js';
 import {createDesk} from './desk.js';
 import {saveBudget,defaultOwner} from './budget.js';
@@ -8,6 +10,7 @@ import {partners,staff,stages,outcomes,types,dateNow,days,months,diff,terminal,d
 const $=s=>document.querySelector(s), drawer=$('#drawer'), pop=$('#popup');
 const h=value=>String(value??'').replace(/[<>&"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[k]));
 const sqlite=document.documentElement.dataset.store==='sqlite', storeKey='aerts.pilot.v1';
+let config={configured:false,reason:'De online demonstratie werkt met fictieve gegevens. Configureer de verbinding op de lokale Node-server.'};
 let data, version=0, busy=false, today=dateNow(), actor='Warre', route='today', filter='', partner='', query='', team='', currentId='', currentPeriod='', currentTab='sales', currentTask='', tasks=[], timer;
 const fmt=(s,opt={day:'numeric',month:'short',year:'numeric'})=>s?new Date(s+'T12:00:00Z').toLocaleDateString('nl-BE',opt):'Onbekend';
 const euros=v=>v==null?'Onbekend':v.toLocaleString('nl-BE',{style:'currency',currency:'EUR',minimumFractionDigits:Number.isInteger(v)?0:2});
@@ -40,14 +43,20 @@ function toast(text,fail=false){
   timer=setTimeout(()=>$('#notice').className='',4000);
 }
 async function load(){
+  if(sqlite){
+    const status=await fetch('/api/tilroy/status',{cache:'no-store'});
+    if(!status.ok)throw Error('Kan de Tilroy-instellingen niet lezen.');
+    config=await status.json();
+  }
   const state=sqlite?await (await fetch('/api/state',{cache:'no-store'})).json():JSON.parse(localStorage.getItem(storeKey)||'null');
-  data=state?.data||seed(today);
+  data=state?.data||(config.configured?{schema:1,customers:[],cases:[]}:seed(today));
   version=state?.version||0;
   if(!state?.data)await persist(data);
   today=data.testDate||dateNow();
   const savedActor=localStorage.getItem('aerts.actor');
   if(staff.includes(savedActor))actor=savedActor;
-  if(location.hash==='#budgetopvolging'||(!location.hash&&localStorage.getItem('aerts.home')==='desk'))route='desk';
+  if(location.hash==='#tilroy'||(!location.hash&&config.configured&&!data.cases.length))route='tilroy';
+  else if(location.hash==='#budgetopvolging'||(!location.hash&&localStorage.getItem('aerts.home')==='desk'))route='desk';
   render();
 }
 async function persist(next){
@@ -65,12 +74,12 @@ async function persist(next){
   version=newVersion; data=next;today=data.testDate||dateNow();
 }
 const nav={
-  today:['Vandaag','LayoutDashboard'],tasks:['Taken','ListChecks'],desk:['Budgetopvolging','Banknote'],dossiers:['Dossiers','UsersRound'],
+  today:['Vandaag','LayoutDashboard'],tasks:['Taken','ListChecks'],desk:['Budgetopvolging','Banknote'],tilroy:['Tilroy-klanten','Contact'],dossiers:['Dossiers','UsersRound'],
   contracts:['Contracten','FileText'],service:['Onderhoud','Wrench'],companies:['Werkgevers','Building2'],reports:['Rapportage','ChartNoAxesCombined']
 };
 function render(){
   tasks=queue(data,today);
-  const links=Object.entries(nav).map(([key,[label,ic]],i)=>`${[0,3,7].includes(i)?`<p class="navcap">${i===0?'Werkruimte':i===3?'Leasing':'Inzicht'}</p>`:''}<button type="button" data-action="go" data-v="${key}" class="navitem ${route===key?'on':''}">${I(ic,20)}${label}${key==='tasks'?`<strong>${tasks.length}</strong>`:''}</button>`).join('');
+  const links=Object.entries(nav).map(([key,[label,ic]],i)=>`${[0,4,8].includes(i)?`<p class="navcap">${i===0?'Werkruimte':i===4?'Leasing':'Inzicht'}</p>`:''}<button type="button" data-action="go" data-v="${key}" class="navitem ${route===key?'on':''}">${I(ic,20)}${label}${key==='tasks'?`<strong>${tasks.length}</strong>`:''}</button>`).join('');
   $('#side').innerHTML=`<button data-action="go" data-v="today" class="brand"><img src="./logo.svg" alt="Aerts Action Bike"></button><nav>${links}</nav><div class="sidebarFoot">
     <button class="pilot" data-action="settings">${I('SlidersHorizontal')}<span>Pilotinstellingen<small>${sqlite?'Lokale SQLite-database':'Opslag in je browser'}</small></span></button>
     <button class="account" data-action="settings">${avatar(actor)}<span>${actor}<small>Aerts Action Bike</small></span>${I('ChevronDown',16)}</button></div>`;
@@ -86,10 +95,11 @@ function renderMain(){
   $('#main').innerHTML=`<div class="titlebar"><div><h1>${nav[route][0]}</h1><p>${cap(fmt(today,{weekday:'long',day:'numeric',month:'long',year:'numeric'}))}${data.testDate?' · Testdatum':''}</p></div><div class="row">${extra}${route==='service'?button('Budgetopvolging','go','desk','Banknote','primary')+button('Weekoverzicht','weekly','','CalendarDays'):''}${route==='today'?button('Pilot · Testgegevens','settings','','','pilotbadge'):button('Exporteer CSV','export','','Download','soft')}</div></div><div id="screen"></div>`;
   paint();
 }
-function go(next,selection='',q=''){
-  if(next==='desk')desk.openView(selection||'due');
-  const fragment=next==='desk'?'#budgetopvolging':next==='today'?'#vandaag':'';
-  if(next==='desk'||route==='desk'||location.hash==='#vandaag')history.replaceState(null,'',location.pathname+location.search+fragment);
+function go(next,selection='',q='',periodKey=''){
+  if(next==='desk')desk.openView(selection||'due',periodKey);
+  if(next==='tilroy')tilroy.setPage(0);
+  const fragment=next==='tilroy'?'#tilroy':next==='desk'?'#budgetopvolging':next==='today'?'#vandaag':'';
+  if(['desk','tilroy'].includes(next)||['desk','tilroy'].includes(route)||location.hash==='#vandaag')history.replaceState(null,'',location.pathname+location.search+fragment);
   route=next;filter=selection;team='';partner='';query=q;drawer.close();pop.close();document.body.classList.remove('menu');
   render();window.scrollTo(0,0);
 }
@@ -119,7 +129,7 @@ function searchbox(placeholder){
 function taskPanel(compact){
   const shown=tasks.filter(t=>(!team||t.team===team)&&(!filter||filter===t.owner)&&match(t.d));
   const rows=shown.slice(0,compact?6:undefined).map(t=>tr(`data-action="task" data-v="${h(t.key)}"`,[
-    person(t.d),`<span class="taskname">${t.tab==='renew'?I('CalendarClock',17):''}${h(t.name)}</span>${t.tab==='renew'?`<small>${h(contractTiming(t.d.end,today))} · ${fmt(t.d.end)}</small>`:''}${t.p&&eligible(t.d,t.p,today)?`<small>${h(balance(t.p))} · Uiterste actie ${fmt(deadline(t.p))}</small>`:''}`,
+    person(t.d),`<span class="taskname">${t.tab==='renew'?I('CalendarClock',17):''}${h(t.name)}</span>${t.tab==='renew'?`<small>${h(contractTiming(t.d.end,today))} · ${fmt(t.d.end)}</small>`:''}${['receipt','credit'].includes(t.code)?`<small>${euros(creditState(t.p)[t.code==='credit'?'toBook':'inTransit'])} · ${h(t.u.id)}</small>`:t.p&&eligible(t.d,t.p,today)?`<small>${h(balance(t.p))} · Uiterste actie ${fmt(deadline(t.p))}</small>`:''}`,
     tag(t.team,t.team==='Aftersales'?'aqua':'violet'),h(t.owner),
     `<span class="${t.when<today?'late':'now'}">${when(t.when)}</span>`]));
   return `<section class="panel">${toolbar(`${compact?'Open taken':'Takenlijst'} <span class="number">${shown.length}</span>`,
@@ -235,7 +245,7 @@ function reports(){
     <h2 class="spaced">Contracten die aflopen</h2>${stats([30,60,90,180].map(n=>['Binnen '+n+' dagen',itemsNow().filter(d=>diff(today,d.end)<=n).length]))}`;
 }
 function paint(){
-  $('#screen').innerHTML=route==='desk'?desk.render({data,today,actor}):route==='today'?expiryCards()+agenda()+taskPanel(true):route==='tasks'?taskPanel(false):route==='service'?servicePanel():route==='companies'?companies():route==='reports'?reports():casePanel();
+  $('#screen').innerHTML=route==='tilroy'?tilroy.render({data,config,query,filter}):route==='desk'?desk.render({data,today,actor}):route==='today'?expiryCards()+agenda()+taskPanel(true):route==='tasks'?taskPanel(false):route==='service'?servicePanel():route==='companies'?companies():route==='reports'?reports():casePanel();
 }
 
 // Dossierzijpaneel en formulieren
@@ -282,7 +292,7 @@ function sales(d,u){
     progress+=`<div class="row">${button('Aanvraag wijzigen','editLead','','Pencil')}${button('Verloren melden','lose','','','link')}</div>`;
   }else progress=summary('Dossier afgesloten',expl(d.reason||'Geen verkoop.'));
   return (delivered?serviceNotice(d):'')+progress+summary('Klantgegevens',facts([['Tilroy-ID',u.id],['Werkgever bij aanvraag',d.company],['E-mailadres',u.email],['Telefoon',u.phone],['Verkoper',d.seller],['Interesse',d.heat],['Nieuwe lease per mail',u.marketing?'Toegestaan':'Geblokkeerd'],['Service per mail',u.service?'Toegestaan':'Geblokkeerd']])+
-    button('Extra fiets voor deze klant','new',u.id,'Plus'))+(other.length?summary('Andere dossiers van deze klant',other.map(x=>`<button class="line" ${listButton(x)}>${h(titleOf(x))} ${tag(phase(x))}${I('ChevronRight')}</button>`).join('')):'')+
+    button('Klantenfiche en tegoed','tl-profile',u.id,'Contact')+button('Extra fiets voor deze klant','new',u.id,'Plus'))+(other.length?summary('Andere dossiers van deze klant',other.map(x=>`<button class="line" ${listButton(x)}>${h(titleOf(x))} ${tag(phase(x))}${I('ChevronRight')}</button>`).join('')):'')+
     (offers&&d.stage!=='offer'?summary('Tilroy-offertes',offers):'');
 }
 function renew(d,u){
@@ -320,24 +330,29 @@ function serviceSignal(d,p,compact=false){
   const contact=user(d);
   const owing=Math.max(0,Math.round(((p.invoiced||0)-(p.paid||0))*100)/100);
   const manual=valid&&p.type==='bedrag'&&!p.checked;
-  const explain=p.awaitingInvoice?'Registreer de factuur bij de leasepartner en bevestig het nieuwe restsaldo.':
+  const credit=creditState(p);
+  const explain=credit.toBook?'Controleer de boeking op de Tilroy-fiche en registreer de referentie.':
+    credit.inTransit?'Controleer wat Aerts al van de leasepartner ontvangen heeft.':
+    p.awaitingInvoice?'Registreer de factuur bij de leasepartner en bevestig het nieuwe restsaldo.':
     p.appointment?'Controleer de uitvoering en de factuur voor de deadline.':
     p.type==='bedrag'&&p.balance==null?'Vraag het actuele saldo op in het dealerportaal.':
     p.response==='declined'?'De klant wenst geen onderhoud. Er volgt geen contacttaak voor deze periode.':
     p.balance===0?'Er is geen restsaldo om te benutten.':
-    action==='Restsaldo opvolgen'?'Controleer of de klant het resterende bedrag nog kan gebruiken voor bijkomend onderhoud.':
+    action==='Restsaldo opvolgen'?'Controleer of het resterende bedrag als klanttegoed mag worden aangevraagd.':
     manual||p.type!=='bedrag'?'Controleer de dekking en voorwaarden in het dealerportaal.':
-    'Bespreek het nodige onderhoud met de klant. Plan de beurt en dien de factuur tijdig in bij '+d.partner+'.';
+    'Controleer bij '+d.partner+' of het saldo als klanttegoed mag worden geïnd. Registreer de aanvraag, ontvangst en boeking op de fiche afzonderlijk.';
   const followup=p.appointment?'Afspraak op '+fmt(p.appointment):p.followUp?'Opvolgen op '+fmt(p.followUp):'';
   return `<section class="service-signal ${soon?'due':''}"><div class="between"><b>${I('Wrench',17)} Aftersales</b>${tag(serviceOwner(d,p),'mint')}</div>
     <h3>${h(valid?amount:action)}</h3>
     <p>${h(deadlineLabel(p))} op <b>${fmt(limit)}</b>${valid?' · '+remaining(limit):''}</p>
     ${valid&&d.end<today?' <p>Geldig na contracteinde</p>':''}
-    ${valid?`<div class="next-action"><b>${h(action)}</b>${followup?' · '+h(followup):''}${compact?'':expl(explain)}</div>`:''}
-    ${owing?`<p class="payment">Nog te ontvangen van ${h(d.partner)} · ${euros(owing)}</p>`:''}
+    ${valid||credit.toBook||credit.inTransit?`<div class="next-action"><b>${h(action)}</b>${followup?' · '+h(followup):''}${compact?'':expl(explain)}</div>`:''}
+    ${credit.claimed?`<p>Voor klanttegoed · ${euros(credit.inTransit)} nog te innen · ${euros(credit.toBook)} te boeken · ${euros(credit.credited)} geboekt</p>`:''}
+    ${owing?`<p class="payment">Onderhoudsfactuur · Nog te ontvangen van ${h(d.partner)} · ${euros(owing)}</p>`:''}
     ${compact?button('Budget opvolgen','periodSelect',p.id,'Wrench','link'):
       `${valid?`<div class="service-contact">${h(contact.phone||contact.email||'Geen contactgegevens')} · ${contact.service&&contact.email?'Servicemail toegestaan':'Servicemail geblokkeerd'}</div>`:''}
       <div class="row">
+      ${p.type==='bedrag'&&(hasMoney||credit.claimed||valid)?button('Inning en klanttegoed','creditOpen',JSON.stringify([d.id,p.id]),'Banknote','primary'):''}
       ${showWork?button('Beurt uitgevoerd','serviceDone','','Wrench','primary'):''}
       ${valid&&p.balance!==0&&!p.awaitingInvoice?button('Opvolging registreren','followService',p.id,'CalendarCheck2',reviewFirst||showWork?'soft':'primary'):''}
       ${button('Controle registreren','periodEdit',p.id,'Pencil',!valid||p.balance===0||p.awaitingInvoice||reviewFirst&&!showWork?'primary':'soft')}
@@ -345,7 +360,7 @@ function serviceSignal(d,p,compact=false){
   </section>`;
 }
 function serviceNotice(d){
-  const active=d.periods.find(p=>budgetSoon(d,p,today)&&(p.balance!==0||p.awaitingInvoice||p.invoiced>p.paid));
+  const active=d.periods.find(p=>creditState(p).toBook||creditState(p).inTransit)||d.periods.find(p=>budgetSoon(d,p,today)&&(p.balance!==0||p.awaitingInvoice||p.invoiced>p.paid));
   return active?serviceSignal(d,active,true):'';
 }
 function service(d){
@@ -398,14 +413,14 @@ function periodForm(d,pid){
     inpt('Pakket, verrichtingen of referentie','notes',p.notes),'Periode bewaren',pid));
 }
 function settings(){
-  modal('Pilotinstellingen',expl('Uitsluitend fictieve gegevens. Er is geen verbinding met Tilroy, de leasepartners of een maildienst. '+(sqlite?'Wijzigingen worden lokaal opgeslagen in SQLite.':'Wijzigingen blijven in deze browser op dit toestel.'))+
+  modal('Pilotinstellingen',expl((config.configured?'Tilroy is ingesteld voor het lezen van testklanten. ':'Gebruik uitsluitend fictieve gegevens. ')+'De pilot verstuurt geen aanvragen of mails en schrijft niets naar Tilroy. '+(sqlite?'Wijzigingen worden lokaal opgeslagen in SQLite.':'Wijzigingen blijven in deze browser op dit toestel.'))+
     form('settings',grid(choose('Test als medewerker','actor',staff,actor),inpt('Testdatum','date',today,'date','required'))+
     choose('Standaardverantwoordelijke voor onderhoudsbudgetten','budgetOwner',staff,defaultOwner(data))+
     expl('Dossiers die al aan iemand zijn toegewezen, behouden hun verantwoordelijke.')+
     check('Open Budgetopvolging als startpagina op dit toestel','budgetHome',localStorage.getItem('aerts.home')==='desk')+
     expl('Wijzig de datum om te zien welke contracten en budgetten opvolging vragen. Gewijzigde dossiers blijven bewaard. Gebruik “Vandaag” om de werkelijke datum te herstellen.')+
     button('Vandaag','now','','CalendarDays'),'Instellingen toepassen')+
-    summary('Testgegevens',expl('Terugzetten verwijdert alle wijzigingen in deze pilot en maakt nieuwe voorbeelddossiers aan.')+button('Voorbeelden terugzetten','reset','','RotateCcw','danger')));
+    (config.configured||data.lastSync?.source==='api'?'':summary('Testgegevens',expl('Terugzetten verwijdert alle wijzigingen in deze pilot en maakt nieuwe voorbeelddossiers aan.')+button('Voorbeelden terugzetten','reset','','RotateCcw','danger'))));
 }
 function mailPreview(d,kind){
   const u=user(d),enabled=canMail(u,kind);
@@ -415,7 +430,7 @@ function mailPreview(d,kind){
   modal('Mailvoorbeeld',!enabled?expl('Geblokkeerd. Controleer het e-mailadres en de communicatievoorkeur van de klant.'):stop?txt+expl('Nog niet aan de beurt of al afgewerkt.'):form('mail',txt,'Simulatie registreren',kind));
 }
 function manage(t){
-  modal('Taak beheren',form('manage',`<h3>${h(t.name)}</h3>${expl(user(t.d).name+' · Taak sinds '+fmt(t.when))}`+choose('Toegewezen aan','owner',staff,t.owner)+inpt('Resultaat of notitie','text')+check('Taak afgerond door '+actor,'done'),'Taak opslaan',t.key));
+  modal('Taak beheren',form('manage',`<h3>${h(t.name)}</h3>${expl(user(t.d).name+' · Taak sinds '+fmt(t.when))}`+choose('Toegewezen aan','owner',staff,t.owner)+inpt('Resultaat of notitie','text')+(['receipt','credit'].includes(t.code)?expl('De taak sluit automatisch na registratie bij Inning en klanttegoed.'):check('Taak afgerond door '+actor,'done')),'Taak opslaan',t.key));
 }
 function contractForm(d,newDelivery){
   modal(newDelivery?'Fiets afleveren':'Contract bijwerken',form(newDelivery?'delivery':'contract',
@@ -449,6 +464,13 @@ document.addEventListener('submit',async e=>{
   const old=d, t=action==='manage'?tasks.find(item=>item.key===id&&item.d.id===currentId):getTask();let period=currentPeriod;
   busy=true;
   try{
+    if(action==='sync'){
+      const synced=tilroy.confirm(data,version,today,actor);
+      await persist(synced);
+      const {added,updated,conflicts}=synced.lastSync;
+      tilroy.clear();go('tilroy');
+      toast(added+' nieuw · '+updated+' bijgewerkt · '+conflicts+' te controleren');return;
+    }
     if(action==='desk'){
       const kind=f.dataset.kind, next=e.submitter?.dataset.next==='1';
       const who=db.cases.find(item=>item.id===JSON.parse(id)[0]);
@@ -456,7 +478,7 @@ document.addEventListener('submit',async e=>{
       await persist(db);
       desk.saved(id,next,kind);pop.close();render();desk.afterRender();
       const savedName=findCustomer(db,who).name;
-      toast(savedName+' · '+({contact:'Contact bewaard',work:'Beurt geregistreerd',check:'Saldo bijgewerkt',finance:'Facturatie bewaard',owner:'Toewijzing bewaard',note:'Notitie bewaard'})[kind]);
+      toast(savedName+' · '+({claim:'Aanvraag geregistreerd',receipt:'Ontvangst geregistreerd',credit:'Boeking bevestigd',rejected:'Weigering geregistreerd',contact:'Contact bewaard',work:'Beurt geregistreerd',check:'Saldo bijgewerkt',finance:'Facturatie bewaard',owner:'Toewijzing bewaard',note:'Notitie bewaard'})[kind]);
       return;
     }else if(action==='new'){
       let u=db.customers.find(x=>x.id===v.existing);
@@ -477,6 +499,7 @@ document.addEventListener('submit',async e=>{
       db.budgetOwner=v.budgetOwner;
       finish='settings';tip='Pilotinstellingen toegepast';
     }else if(action==='reset'){
+      if(config.configured||data.lastSync?.source==='api')throw Error('Gebruik voor de voorbeelden een aparte database.');
       await persist(seed(dateNow()));actor='Warre';go('today');toast('Voorbeelddossiers teruggezet');return;
     }else if(action==='editUser'){
       const u=personFrom(v);validatePerson(u);
@@ -543,6 +566,7 @@ document.addEventListener('submit',async e=>{
     }else if(action==='manage'){
       if(!t||t.key!==id)throw Error('De taak is intussen gewijzigd.');
       task=t.key;
+      if(v.done&&['receipt','credit'].includes(t.code))throw Error('Registreer eerst de ontvangst of de boeking bij Inning en klanttegoed. De taak sluit automatisch.');
       if(v.done&&!v.text)throw Error('Noteer eerst de uitkomst.');
       d.assign??={};d.assign[id]=v.owner;
       if(t.p&&t.code!=='bill')d.periods.find(p=>p.id===t.p.id).owner=v.owner;
@@ -583,10 +607,12 @@ function download(values){
   link.download='Aerts-'+nav[route][0]+'-'+today+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
 function exportCSV(){
+  if(route==='tilroy')return tilroy.exportRows();
   if(route==='desk')return desk.exportRows();
   download([...document.querySelectorAll('table tr')].map(r=>[...r.cells].slice(0,-1).map(cell=>cell.innerText.replaceAll('\n',' · '))));
 }
-const desk=createDesk({h,I,fmt,euros,button,avatar,selectOpts,inpt,choose,grid,check,empty,modal,toast,showCase,download});
+const tilroy=createTilroy({h,I,fmt,euros,button,tag,stats,table,tr,toolbar,sel,searchbox,empty,avatar,summary,expl,facts,modal,form,download});
+const desk=createDesk({profile:id=>tilroy.profile(data,id),h,I,fmt,euros,button,avatar,selectOpts,inpt,choose,grid,check,empty,modal,toast,showCase,download});
 function click(e){
   const el=e.target.closest('[data-action]'),act=el?.dataset.action,v=el?.dataset.v;
   if(!e.target.closest('.quick')&&$('#results'))$('#results').hidden=true;
@@ -596,6 +622,17 @@ function click(e){
   const d=dossier(currentId);
   if(act.startsWith('desk-'))return desk.click(act.slice(5),v);
   switch(act){
+    case 'tl-info':tilroy.info(config);break;
+    case 'tl-preview':{
+      busy=true;el.disabled=true;el.querySelector('span').textContent='Klanten ophalen…';
+      tilroy.prepare({data,version,config,today}).catch(error=>toast(error.message,true)).finally(()=>{
+        busy=false;el.disabled=false;el.querySelector('span').textContent=config.configured?'Klanten ophalen':'Proefimport starten';
+      });break;
+    }
+    case 'tl-conflicts':tilroy.conflicts();break;
+    case 'tl-page':tilroy.setPage(v);paint();window.scrollTo(0,0);break;
+    case 'tl-profile':tilroy.profile(data,v);break;
+    case 'creditOpen':go('desk','any','',v);desk.afterRender();break;
     case 'menu':document.body.classList.toggle('menu');break;
     case 'go':go(v,['contracts','service'].includes(v)?'soon':'');break;
     case 'soon':go(v,'soon');break;
@@ -643,12 +680,12 @@ document.addEventListener('change',e=>{
     const u=data.customers.find(a=>a.id===x.value);
     $('#clientFields').innerHTML=u?expl(u.company):contactFields({});
   }
-  if(x.dataset.select){if(x.dataset.select==='filter')filter=x.value;else partner=x.value;paint()}
+  if(x.dataset.select){if(route==='tilroy')tilroy.setPage(0);if(x.dataset.select==='filter')filter=x.value;else partner=x.value;paint()}
 });
 document.addEventListener('input',e=>{
   const el=e.target;
   if(route==='desk')desk.input(el);
-  if(el.id==='filterText'){query=el.value;const pos=el.selectionStart;paint();$('#filterText').focus();$('#filterText').setSelectionRange(pos,pos)}
+  if(el.id==='filterText'){if(route==='tilroy')tilroy.setPage(0);query=el.value;const pos=el.selectionStart;paint();$('#filterText').focus();$('#filterText').setSelectionRange(pos,pos)}
   if(el.id==='quick'){
     const key=el.value.trim(),r=$('#results');
     const hits=data.cases.filter(d=>eq([user(d).name,user(d).email,d.id,d.company,d.customerId,d.contractNo,d.frame,d.partner,titleOf(d),...d.offers.map(x=>x.number)].join(' '),key)).slice(0,7);
@@ -662,6 +699,6 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&e.target.id==='quick'){e.preventDefault();$('#results:not([hidden]) button')?.click();}
   if(e.target.matches('tr')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.click()}
 });
-window.addEventListener('hashchange',()=>go(location.hash==='#budgetopvolging'?'desk':'today'));
+window.addEventListener('hashchange',()=>go(location.hash==='#tilroy'?'tilroy':location.hash==='#budgetopvolging'?'desk':'today'));
 load().catch(error=>{$('#main').innerHTML=`<h2>De pilot kon niet openen</h2>${expl(error.message)}<p>Controleer je lokale opslag en herlaad de pagina.</p>`});
 

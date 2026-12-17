@@ -1,8 +1,8 @@
 # Aerts Action Bike · Leasingpilot
 
-Volg een leasefiets van aanvraag tot aflevering, onderhoud en hernieuwing. De eerste keer krijg je 31 fictieve dossiers met termijnen die aansluiten bij de dag waarop je de pilot start.
+Volg een leasefiets van aanvraag tot aflevering, onderhoud en hernieuwing. In demonstratiemodus krijg je 31 fictieve dossiers met termijnen die aansluiten bij de dag waarop je de pilot start.
 
-**Alleen voor een lokale proef. Gebruik geen echte klantgegevens.** Deze GitHub-repository is openbaar. De pilot heeft geen gebruikersaccounts of live koppelingen met Tilroy of leasepartners. Een mailsimulatie verstuurt geen e-mail.
+**Alleen voor een lokale proef. Gebruik geen echte klantgegevens.** Deze GitHub-repository is openbaar. De pilot heeft geen gebruikersaccounts of automatische boekingen bij Tilroy of leasepartners. De lokale server kan na configuratie leasingklanten ophalen uit een Tilroy-testomgeving. Een mailsimulatie verstuurt geen e-mail.
 
 ## Starten
 
@@ -20,6 +20,12 @@ npm start
 
 Open [http://127.0.0.1:4177/](http://127.0.0.1:4177/) in je browser. Laat het terminalvenster open. Druk op **Ctrl+C** om te stoppen. De melding `ExperimentalWarning` over SQLite mag je bij Node.js 22.17 negeren.
 
+## Tilroy-klanten
+
+Open [Tilroy-klanten](http://127.0.0.1:4177/#tilroy). **Proefimport starten** in de demo toont de effecten van een fictieve koppeling. Bevestig de proefimport en filter op **Zonder dossier** om een geïmporteerde klant te bekijken. Open de fiche om een aanvraag te starten. Een proefimport bewaart ook eventuele wijzigingen in de getoonde voorbeeldgegevens. Controleer het overzicht vóór je bevestigt.
+
+Voor de lokale alleen-lezenverbinding staan de configuratie, testprocedure en een aanvraag voor Tilroy in [TILROY.md](TILROY.md). Met geldige serverconfiguratie laadt de pilot standaard een afzonderlijke database zonder voorbeelddossiers. **Klanten ophalen** leest alle geselecteerde pagina’s op aanvraag. Na controle legt **Klanten koppelen** het verband via de unieke Tilroy-ID. Een nieuwe klant krijgt geen verzonnen contract of budget. Meerdere fietsen en contracten blijven aan dezelfde fiche gekoppeld.
+
 ## Twee aparte overzichten voor de komende drie maanden
 
 Open op **Vandaag** een van de twee tegels. Beide periodes lopen van vandaag tot en met dezelfde datum drie kalendermaanden verder, of tot de laatste dag van die maand als die datum ontbreekt.
@@ -35,11 +41,18 @@ Open [Budgetopvolging](http://127.0.0.1:4177/#budgetopvolging). Kies in **Instel
 
 1. Begin in **Vandaag te doen**. Hier staan ook de achterstallige acties. **Binnen 14 dagen** toont de meest dringende saldi. Sorteer op uiterste datum of hoogste saldo en filter op medewerker, leasepartner of minimumbedrag.
 2. Bekijk bij **Budget** het bedrag en de uiterste datum. Controleer het saldo manueel bij de leasepartner. Laat een onbekend bedrag leeg. Een budget na contracteinde telt pas mee nadat de geldigheid is bevestigd. Bij meerdere positieve saldi van dezelfde klant kan je alle fietsen samen bekijken. Leg de afspraken per fiets vast.
-3. Noteer bij **Contact** het kanaal, het resultaat en de volgende datum. Een klant die geen onderhoud wenst verdwijnt uit de contactlijst. Het saldo blijft zichtbaar. Een mailvoorbeeld kan je kopiëren als servicemails toegestaan zijn. De pilot verstuurt niets.
-4. Registreer de uitvoering bij **Beurt** met de werkbon. Vul bij **Facturatie** de totalen voor de hele budgetperiode in, met de factuurreferentie, indieningsdatum en volgende betaalcontrole. Bevestig het nieuwe portaalbedrag of laat het leeg. **Nog te ontvangen** toont het verschil tussen gefactureerd en ontvangen, ook na de vervaldag.
-5. Controleer de **Historiek** per periode. **Budgetrapport** bundelt alle periodes per leasepartner binnen je zoekopdracht en filters. **Exporteer CSV** neemt alleen de gekozen werklijst over.
+3. Open **Tegoed**. Controleer of de leasepartner voor deze klant en periode een omzetting naar klanttegoed toestaat. Vraag het bedrag alleen aan als dit mag. Controleer de referentie en het nieuwe restsaldo in het portaal. Bewaar de aanvraag in de pilot. Het aangevraagde bedrag verschuift van beschikbaar naar **Nog te innen**. Het bevestigde restsaldo moet overeenkomen met het bedrag dat de pilot toont.
+4. Registreer een werkelijke ontvangst met de betaalreferentie. Bij een gedeeltelijke ontvangst blijft het verschil open. Na een weigering moet het saldo opnieuw gecontroleerd worden. De pilot vult het geweigerde bedrag niet automatisch terug aan.
+5. Ga naar **Op fiche te zetten**. Boek het ontvangen bedrag zelf op de juiste klantenfiche in Tilroy. Controleer de Tilroy-ID en bevestig het geboekte bedrag met de boekingsreferentie in de pilot. Een boeking is maximaal het geïnde bedrag dat nog niet bevestigd is. Gebruik per deelregistratie een unieke referentie.
+6. **Klantenfiche** bundelt de registraties van alle fietsen van die klant. **Geboekt** toont cumulatief wat je hier bevestigd hebt. Het huidige besteedbare saldo na aankopen blijft bij Tilroy. **Budgetrapport** bundelt de bedragen per leasepartner. **Exporteer CSV** neemt de gekozen werklijst over.
 
-Een bedrag binnen 14 dagen is ook opgenomen in het totaal binnen drie maanden en in alle open budgetten. Elke rij telt één budgetperiode. De lijst **Alle open budgetten** kan ook klanten bevatten met een afspraak of een weigering. Gebruik **Te contacteren** voor gerichte opvolging.
+Bij een echte onderhoudsaanvraag blijven **Contact**, **Beurt** en **Facturatie** beschikbaar. Alleen uitgevoerde werken horen in deze onderhoudsregistratie. De aparte lijst **Open onderhoudsfacturen** volgt het verschil tussen de gefactureerde en betaalde werken. Registreer een inning voor klanttegoed niet ook als onderhoudsfactuur.
+
+Een bedrag binnen 14 dagen is ook opgenomen in het totaal binnen drie maanden en in alle open budgetten. Elke rij telt één budgetperiode. Een ontvangst of boeking blijft na het vervallen van de periode opvolgbaar.
+
+## Voorbeeld van een klanttegoed
+
+Open **Budgetopvolging** en kies **Lotte Wouters** in een nieuwe demo. Probeer € 125 met een fictieve aanvraagreferentie. Registreer een ontvangst van € 75,50. Er staat nog € 49,50 open bij de leasepartner. Er kan maximaal € 75,50 op de klantenfiche worden bevestigd. Een echte onderhoudsbeurt of werkbon is hiervoor niet nodig.
 
 ## Probeer drie dossiers
 
@@ -51,11 +64,12 @@ Via **Pilotinstellingen** kies je de medewerker en de testdatum. Met **Testgegev
 
 ## Opslag en projectbestanden
 
-De online demo bewaart wijzigingen per browser. De lokale Node-server luistert alleen op dit toestel. Je wijzigingen blijven na een herstart bewaard in `data/lease.sqlite`. Git negeert de map `data/`. Deel de database niet.
+De online demo bewaart wijzigingen per browser. De lokale Node-server luistert alleen op dit toestel. Je wijzigingen blijven na een herstart bewaard in `data/lease.sqlite` of, bij geconfigureerde API, in `data/tilroy.sqlite`. Git negeert de map `data/`. Deel de database niet.
 
 | Bestand of map | Inhoud |
 | --- | --- |
-| `server.mjs` | Lokale webserver, versiecontrole en SQLite-opslag met de views `customers`, `cases` en `budget_periods` |
+| `server.mjs` | Lokale webserver, versiecontrole en SQLite-opslag met de views `customers`, `cases`, `budget_periods` en `lease_credit_entries` |
+| `tilroy.mjs` | Alleen-lezenadapter voor de klantenlijst, uitsluitend op de lokale server |
 | `public/` | Schermen, vormgeving, opvolgregels in `engine.js`, budgetberekeningen in `budget.js`, werklijsten en formulieren in `desk.js` en fictieve dossiers in `demo.js` |
 | `tests/` | Automatische controles van termijnen, dossiers en opslag |
 

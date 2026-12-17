@@ -110,7 +110,7 @@ function serviceFixture() {
 
 test('Terugbellen, afspraak en uitvoering behouden het saldo tot de portaalcontrole', () => {
   const { d, p, work, register } = serviceFixture();
-  assert.equal(budgetAction(d, p, today), 'Klant contacteren');
+  assert.equal(budgetAction(d, p, today), 'Inning controleren');
   register({ response: 'attempt', followUp: '2027-12-01' });
   assert.deepEqual(work(today), []);
   assert.equal(work('2027-12-01')[0].name, 'Opnieuw contacteren');

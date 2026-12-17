@@ -1,5 +1,8 @@
+import {creditState,validateEntries} from './credit.js';
+
 // Alle kalenderberekeningen gebruiken datumwaarden zonder lokale klok of zomertijd.
 export const partners = ['B2Bike','o2o','Cyclis','Lease a Bike','KBC','Cyclobility','Joule','Cycle Valley'];
+
 export const staff = ['Warre','Marcel','Berten','Krista'];
 export const stages = {lead:'Aanvraag',offer:'Offerte',confirmed:'Bevestigd',active:'Afgeleverd',lost:'Verloren'};
 export const outcomes = {open:'Open',contact:'Contact gevraagd',appointment:'Afspraak gevraagd',interested:'Nieuwe fiets',declined:'Geen interesse',stopped:'Werkgever gestopt',linked:'Vervolgdossier'};
@@ -71,6 +74,9 @@ export function recordService(d,date){
   }
 }
 export function budgetAction(d,p,day) {
+  const {toBook,inTransit}=creditState(p);
+  if(toBook)return 'Tegoed op Tilroy-fiche zetten';
+  if(inTransit)return 'Ontvangst nakijken';
   if(p.status==='closed')return 'Afgesloten';
   if(p.status==='transferred')return 'Overgedragen';
   if(deadline(p)&&deadline(p)<day)return 'Vervallen';
@@ -85,7 +91,7 @@ export function budgetAction(d,p,day) {
   if(p.response==='contact')return 'Afspraak vastleggen';
   if(p.type!=='bedrag')return 'Dekking nakijken';
   if(!p.checked)return 'Saldo controleren';
-  return budgetSoon(d,p,day)?'Klant contacteren':'Lopend';
+  return budgetSoon(d,p,day)?'Inning controleren':'Lopend';
 }
 export const canMail = (u,kind)=>!!u?.email?.trim() && (kind==='renew' ? u.marketing : u.service)===true;
 export function contractTiming(end,day){
@@ -134,6 +140,7 @@ export function delivery(data,d,fields,day) {
   Object.assign(d,fields,{stage:'active'});
 }
 export function validatePeriod(p,d) {
+  validateEntries(p);
   if(!p.start||!p.end||p.end<p.start || (p.invoiceBy&&p.invoiceBy<p.start) || (p.submitBy&&p.submitBy<p.start)) throw Error('Controleer de begin- en einddatums van de periode.');
   if(p.balance!=null && (!Number.isFinite(p.balance)||p.balance<0)) throw Error('Voer een geldig saldo in.');
   if(p.type!=='bedrag') p.balance=null;
@@ -170,7 +177,17 @@ export function queue(data,day) {
       if(o&&!o.replied&&!d.approval.client)add('offer',days(o.sent,7),'Offerte opvolgen','sales',null,2);
     }
     if(d.stage==='confirmed')add('delivery',d.confirmedOn||d.created,'Aflevering voorbereiden');
-    if(d.stage!=='active'||d.start>day||d.terminated)continue;
+    if(d.stage!=='active'||d.start>day)continue;
+    let pendingCredit=false;
+    for(const p of d.periods){
+      const {toBook,inTransit}=creditState(p);
+      if(!toBook&&!inTransit)continue;
+      pendingCredit=true;
+      const date=p.creditEntries.at(-1).date;
+      if(toBook)add('credit',date,'Tegoed op Tilroy-fiche zetten','service',p,1);
+      if(inTransit)add('receipt',date,'Ontvangst nakijken','service',p,2);
+    }
+    if(d.terminated)continue;
     if(!d.end||!d.contractNo||!d.frame||!d.periods.length)add('missing',d.start,'Dossier vervolledigen','sales',null,1);
     if(!d.survey&&live(d,day))add('survey',days(d.start,7),canMail(u,'survey')?'Tevredenheidsmail bekijken':'Controleer mailvoorkeur','sales');
     if(d.end&&!terminal(d)){
@@ -184,10 +201,12 @@ export function queue(data,day) {
       else if(!d.announced)add('renew',touch,action,'renew',null,2);
       else if(!d.responded)add('follow',days(d.announced,7),action,'renew',null,2);
     }
-    let serviceDue=false;
+    let serviceDue=pendingCredit;
     for(const p of d.periods) {
       if(p.start>day)continue;
       if((p.invoiced||0)>(p.paid||0))add('bill',p.paymentCheck||p.checked||p.start,'Betaling opvolgen','service',p,2);
+      const {toBook,inTransit}=creditState(p);
+      if((toBook||inTransit)&&!p.awaitingInvoice&&!p.appointment&&!p.followUp)continue;
       if(['closed','transferred'].includes(p.status))continue;
       const limit=deadline(p);
       if(!limit||!d.end||(day>d.end&&!p.afterEnd)){

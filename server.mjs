@@ -1,3 +1,5 @@
+import { readTilroy, tilroyStatus } from './tilroy.mjs';
+import { validateEntries } from './public/credit.js';
 import { mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -9,6 +11,9 @@ const BODY_LIMIT = 8 * 1024 * 1024;
 const FILES = new Map([
   ['/index.html', 'text/html'],
   ['/app.js', 'text/javascript'],
+  ['/credit.js', 'text/javascript'],
+  ['/sync.js', 'text/javascript'],
+  ['/tilroy-ui.js', 'text/javascript'],
   ['/engine.js', 'text/javascript'],
   ['/budget.js', 'text/javascript'],
   ['/desk.js', 'text/javascript'],
@@ -66,6 +71,13 @@ function openStore(dbPath) {
              NULLIF(d.value ->> '$.end', '') AS end_date
       FROM lease_state s, json_each(s.payload, '$.cases') d;
 
+    CREATE VIEW IF NOT EXISTS lease_credit_entries AS
+      SELECT d.value ->> '$.customerId' AS customer_id, d.value ->> '$.id' AS case_id,
+             p.value ->> '$.id' AS period_id, e.value ->> '$.kind' AS kind,
+             e.value ->> '$.cents' AS cents, e.value ->> '$.reference' AS reference,
+             e.value ->> '$.date' AS entry_date, e.value ->> '$.by' AS staff
+      FROM lease_state s, json_each(s.payload, '$.cases') d,
+           json_each(d.value, '$.periods') p, json_each(p.value, '$.creditEntries') e;
     CREATE VIEW IF NOT EXISTS budget_periods AS
       SELECT d.value ->> '$.id' AS case_id,
              p.value ->> '$.id' AS id,
@@ -153,6 +165,7 @@ function validate(body) {
     validateIds(dossier.periods, 'Budgetperiodes per dossier');
     for (const period of dossier.periods) {
       validateDates(period);
+      try { validateEntries(period); } catch { fail(400, 'Controleer de bedragen en referenties van de klanttegoeden.'); }
       if (period.balance != null && !Number.isFinite(period.balance)) {
         fail(400, 'Een saldo moet een getal of null zijn.');
       }
@@ -195,9 +208,28 @@ function checkOrigin(req) {
   if (req.method === 'PUT' && site && !origin) fail(403, 'Herkomst ontbreekt.');
 }
 
-async function handle(req, res, store) {
+async function handle(req, res, store, source) {
   checkOrigin(req);
   const path = req.url.split('?', 1)[0];
+  if (path === '/api/tilroy/status') {
+    if (req.method !== 'GET') fail(405,'Gebruik GET.');
+    return json(res,200,source.status);
+  }
+  if (path === '/api/tilroy/customers') {
+    if (req.method !== 'POST') fail(405,'Gebruik POST.');
+    if (req.headers.origin !== 'http://'+req.headers.host) fail(403,'Herkomst ontbreekt.');
+    const body=await readJson(req);
+    if (!source.status.configured) fail(503,source.status.reason);
+    if (body?.version !== store.get().version) fail(409,'Herlaad de pagina voor je de klanten ophaalt.');
+    if (source.busy) fail(409,'De klanten worden al opgehaald.');
+    source.busy=true;
+    try {
+      const result=await readTilroy(source.env,source.fetchImpl);
+      return json(res,200,result);
+    } catch (error) {
+      fail(502,error.message);
+    } finally {source.busy=false;}
+  }
   if (path === '/api/state') {
     if (req.method === 'GET') return json(res, 200, store.get());
     if (req.method !== 'PUT') {
@@ -206,6 +238,8 @@ async function handle(req, res, store) {
     }
     const body = await readJson(req);
     validate(body);
+    if(source.status.configured&&body.data.customers.some(c=>c.demo||c.tilroySource==='demo'))
+      fail(400,'Gebruik een aparte database voor de Tilroy-API.');
     const result = store.put(body.version, body.data);
     if (!result) fail(409, 'Er is een nieuwere versie. Herlaad de pagina voor je opnieuw opslaat.');
     return json(res, 200, result);
@@ -223,7 +257,9 @@ async function handle(req, res, store) {
   res.end(req.method === 'HEAD' ? undefined : content);
 }
 
-export function startServer({ port = 4177, dbPath = 'data/lease.sqlite' } = {}) {
+export function startServer({ port = 4177, dbPath, env = process.env, fetchImpl=globalThis.fetch } = {}) {
+  const source={status:tilroyStatus(env), env, fetchImpl, busy:false};
+  dbPath ||= source.status.configured ? 'data/tilroy.sqlite' : 'data/lease.sqlite';
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Ongeldige poort.');
   const store = openStore(dbPath);
   const server = createServer(async (req, res) => {
@@ -233,7 +269,7 @@ export function startServer({ port = 4177, dbPath = 'data/lease.sqlite' } = {}) 
     res.setHeader('Referrer-Policy', 'same-origin');
     res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     try {
-      await handle(req, res, store);
+      await handle(req, res, store, source);
     } catch (error) {
       req.resume();
       if (error.status) return json(res, error.status, { error: error.message });
