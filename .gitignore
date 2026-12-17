@@ -1,0 +1,21 @@
+# Lokale leasegegevens en SQLite-hulpbestanden
+/data/
+*.sqlite
+*.sqlite3
+*.db
+*.sqlite-*
+*.sqlite3-*
+*.db-*
+
+# Lokale exports, instellingen en ontwikkelbestanden
+/exports/
+/backups/
+*.csv
+*.xlsx
+.env
+.env.*
+!.env.example
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
