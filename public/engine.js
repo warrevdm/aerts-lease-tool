@@ -88,6 +88,24 @@ export function budgetAction(d,p,day) {
   return budgetSoon(d,p,day)?'Klant contacteren':'Lopend';
 }
 export const canMail = (u,kind)=>!!u?.email?.trim() && (kind==='renew' ? u.marketing : u.service)===true;
+export function contractTiming(end,day){
+  if(!end)return 'Einddatum ontbreekt';
+  const left=diff(day,end);
+  if(left<0)return 'Leasecontract afgelopen';
+  if(left===0)return 'Leasecontract eindigt vandaag';
+  if(left===1)return 'Leasecontract eindigt morgen';
+  return 'Leasecontract eindigt over '+left+' dagen';
+}
+export function renewalAction(d,u,day){
+  if(terminal(d))return outcomes[d.renewal];
+  if(d.renewalVisit)return d.renewalVisit<day?'Uitkomst afspraak noteren':'Afspraak voorbereiden';
+  if(d.renewal==='appointment')return 'Afspraak inplannen';
+  if(d.renewal==='interested')return 'Vervolgdossier aanmaken';
+  if(d.renewal==='contact')return 'Contactverzoek beantwoorden';
+  if(!canMail(u,'renew'))return 'Contactvoorkeur controleren';
+  if(day>=d.end)return 'Hernieuwing of afsluiting bespreken';
+  return d.announced?'Interesse in een nieuwe leasefiets navragen':'Nieuwe leasefiets voorstellen';
+}
 export const titleOf = d=>[d.brand,d.model].filter(Boolean).join(' ')||'Fiets nog te kiezen';
 export const findCustomer = (data,d)=>data.customers.find(u=>u.id===d.customerId);
 export function createCase(id,u,values,day) {
@@ -156,13 +174,15 @@ export function queue(data,day) {
     if(!d.end||!d.contractNo||!d.frame||!d.periods.length)add('missing',d.start,'Dossier vervolledigen','sales',null,1);
     if(!d.survey&&live(d,day))add('survey',days(d.start,7),canMail(u,'survey')?'Tevredenheidsmail bekijken':'Controleer mailvoorkeur','sales');
     if(d.end&&!terminal(d)){
-      const touch=months(d.end,-3), alarm=days(d.end,-28);
+      const touch=months(d.end,-3), followUpStart=days(d.end,-28);
       const interested=['contact','appointment','interested'].includes(d.renewal);
-      if(day>=d.end)add('end',d.end,interested?'Nieuwe bestelling bespreken':'Contract afgelopen','renew',null,0);
-      else if(day>=alarm)add('alarm',alarm,interested?'Klantreactie opvolgen':'Alarm · 4 weken','renew',null,0);
-      else if(interested)add('contact',d.responseOn||d.announced||touch,'Klantvraag opvolgen','renew',null,1);
-      else if(!d.announced)add('renew',touch,canMail(u,'renew')?'Nieuwe leasefiets voorstellen':'Contactvoorkeur controleren','renew',null,2);
-      else if(!d.responded)add('follow',days(d.announced,7),'Aankondiging opvolgen','renew',null,2);
+      const action=renewalAction(d,u,day);
+      // De bestaande sleutel 'alarm' bewaart eerdere toewijzingen en afgevinkte taken.
+      if(day>=d.end)add('end',d.end,action,'renew',null,0);
+      else if(day>=followUpStart)add('alarm',followUpStart,action,'renew',null,0);
+      else if(interested)add('contact',d.responseOn||d.announced||touch,action,'renew',null,1);
+      else if(!d.announced)add('renew',touch,action,'renew',null,2);
+      else if(!d.responded)add('follow',days(d.announced,7),action,'renew',null,2);
     }
     let serviceDue=false;
     for(const p of d.periods) {

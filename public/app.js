@@ -1,6 +1,6 @@
 import {icon as I} from './icons.js';
 import {seed} from './demo.js';
-import {partners,staff,stages,outcomes,types,dateNow,days,months,diff,terminal,deadline,live,eligible,canMail,titleOf,findCustomer,createCase,uniqueContract,confirmOrder,delivery,validatePeriod,queue,calendar,message,
+import {partners,staff,stages,outcomes,types,dateNow,days,months,diff,terminal,deadline,live,eligible,canMail,titleOf,findCustomer,createCase,uniqueContract,confirmOrder,delivery,validatePeriod,queue,calendar,message,contractTiming,
   expiringContracts,expiringBudgets,budgetSoon,budgetOverview,budgetAction,serviceResponses,updateService,recordService,reconcilePeriod} from './engine.js';
 
 const $=s=>document.querySelector(s), drawer=$('#drawer'), pop=$('#popup');
@@ -84,16 +84,17 @@ function go(next,selection='',q=''){
   render();window.scrollTo(0,0);
 }
 function agenda(){
-  const alarms=tasks.filter(t=>t.code==='alarm');
-  const first=alarms.find(t=>diff(today,t.d.end)===28)||alarms[0]||tasks[0];
-  const d=first?.d;const alarm=first?.code==='alarm';
+  const followUps=tasks.filter(t=>t.code==='alarm');
+  const first=followUps.find(t=>diff(today,t.d.end)===28)||followUps[0]||tasks[0];
+  const d=first?.d, renewal=first?.tab==='renew';
   const monthsList=calendar(data,today),max=Math.max(2,...monthsList.map(m=>m.items.length)),total=monthsList.reduce((n,m)=>n+m.items.length,0);
-  return `<div class="feature"><section class="spot">
+  return `<div class="feature"><section class="spot${renewal?' renewal':''}">
     <img alt="" src="./bike.svg">
-    <div><div class="flag">${I(alarm?'AlarmClock':'ListChecks',16)} ${alarm?'4-WEKENALARM':d?'VOLGENDE TAAK':'ALLES BIJGEWERKT'}</div>
+    <div><div class="flag">${I(renewal?'CalendarClock':'ListChecks',17)} ${renewal?h(contractTiming(d.end,today)):d?'Volgende taak':'Alles bijgewerkt'}</div>
     <h2>${d?h(user(d).name):'Alles opgevolgd'}</h2>
-    <p>${d?h(titleOf(d))+'<br>'+h(alarm?'Contract eindigt op '+fmt(d.end):first.name):'Je hebt geen open taken.'}</p>
-    ${d?button(alarm?'Lease opvolgen':'Taak bekijken','task',first.key,'','lime'):button('Bekijk dossiers','go','dossiers','','lime')}</div>
+    <p>${d?h(titleOf(d))+'<br>'+h(renewal?'Contracteinde op '+fmt(d.end):first.name):'Je hebt geen open taken.'}</p>
+    ${renewal?`<p class="spot-action"><b>${h(first.owner)}</b> · ${h(first.name)}</p>`:''}
+    ${d?button(renewal?'Hernieuwing bekijken':'Taak bekijken','task',first.key,'','lime'):button('Bekijk dossiers','go','dossiers','','lime')}</div>
   </section><section class="panel forecast"><div class="between"><b>Aflopende contracten</b>${I('CalendarClock',19)}</div>
   <div class="sum"><strong>${total}</strong> <span>in de komende 6 maanden</span></div>
   <div class="bars">${monthsList.map(({start,items})=>`<button data-action="month" data-v="${start.slice(0,7)}" aria-label="${fmt(start,{month:'long',year:'numeric'})}, ${items.length} contracten"><span>${items.length}</span><i style="height:${Math.max(3,items.length/max*55)}%"></i><small>${fmt(start,{month:'short'}).replace('.','')}</small></button>`).join('')}</div></section></div>`;
@@ -108,13 +109,13 @@ function searchbox(placeholder){
 function taskPanel(compact){
   const shown=tasks.filter(t=>(!team||t.team===team)&&(!filter||filter===t.owner)&&match(t.d));
   const rows=shown.slice(0,compact?6:undefined).map(t=>tr(`data-action="task" data-v="${h(t.key)}"`,[
-    person(t.d),`<span class="taskname">${t.code==='alarm'?I('AlarmClock',17):''}${h(t.name)}</span>${t.p&&eligible(t.d,t.p,today)?`<small>${h(balance(t.p))} · Uiterste actie ${fmt(deadline(t.p))}</small>`:''}`,
+    person(t.d),`<span class="taskname">${t.tab==='renew'?I('CalendarClock',17):''}${h(t.name)}</span>${t.tab==='renew'?`<small>${h(contractTiming(t.d.end,today))} · ${fmt(t.d.end)}</small>`:''}${t.p&&eligible(t.d,t.p,today)?`<small>${h(balance(t.p))} · Uiterste actie ${fmt(deadline(t.p))}</small>`:''}`,
     tag(t.team,t.team==='Aftersales'?'aqua':'violet'),h(t.owner),
     `<span class="${t.when<today?'late':'now'}">${when(t.when)}</span>`]));
   return `<section class="panel">${toolbar(`${compact?'Open taken':'Takenlijst'} <span class="number">${shown.length}</span>`,
     (!compact?sel('filter','Eigenaar',{'':'Alle medewerkers',...Object.fromEntries(staff.map(s=>[s,s]))},filter):'')+
     tabs({'':'Alles',Verkoop:'Verkoop',Aftersales:'Aftersales'},'team',team))}
-    ${rows.length?table(['Klant & fiets','Actie','Team','Eigenaar','Taakdatum',''],rows):empty('Geen open taken','Alle taken in deze selectie zijn afgewerkt.')}
+    ${rows.length?table(['Klant & fiets','Actie','Team','Eigenaar','Taak sinds',''],rows):empty('Geen open taken','Alle taken in deze selectie zijn afgewerkt.')}
     ${compact&&shown.length>6?`<div class="foot">${button('Alle taken bekijken','alltasks','','','link')}</div>`:''}</section>`;
 }
 function expiryCards(){
@@ -126,7 +127,7 @@ function expiryCards(){
       <span class="expiry-label">${I('FileText',18)}Verkoop</span>
       <span class="expiry-title">Contracten binnen 3 maanden</span>
       <span class="expiry-value"><strong>${contracts.length}</strong> ${contracts.length===1?'contract loopt af':'contracten lopen af'}</span>
-      <span class="expiry-detail">${urgent} binnen 4 weken</span>
+      <span class="expiry-detail">${urgent} ${urgent===1?'contract eindigt':'contracten eindigen'} binnen 28 dagen</span>
       <span class="expiry-link">Contracten bekijken</span>
     </button>
     <button class="expiry-card service-card" data-action="soon" data-v="service">
@@ -142,18 +143,23 @@ const rangeLabel=()=>fmt(today)+' t.e.m. '+fmt(months(today,3));
 const remaining=date=>date===today?'Vandaag':diff(today,date)===1?'Morgen':diff(today,date)+' dagen';
 const partnerFilter=()=>sel('partner','Leasepartner',{'':'Alle partners',...Object.fromEntries(partners.map(s=>[s,s]))},partner);
 function casePanel(){
-  const c=route==='contracts',soon=c&&filter==='soon';
-  const choices=c?{'':'Alle contracten',soon:'Binnen 3 maanden','28':'Binnen 4 weken','180':'Binnen 180 dagen',past:'Afgelopen',active:'Actief'}:{'':'Alle fases',...stages};
+  const c=route==='contracts',soon=c&&['soon','28'].includes(filter);
+  const horizon=filter==='28'?days(today,28):months(today,3);
+  const choices=c?{'':'Alle contracten',soon:'Binnen 3 maanden','28':'Einde binnen 28 dagen','180':'Binnen 180 dagen',past:'Afgelopen',active:'Actief'}:{'':'Alle fases',...stages};
   if(c&&filter.includes('-'))choices[filter]=fmt(filter+'-01',{month:'long',year:'numeric'});
-  const items=soon?expiringContracts(data,today).filter(match):data.cases.filter(d=>match(d)&&(c?d.stage==='active'&&(!filter||(filter==='past'?d.end&&d.end<today:live(d,today)&&(filter==='active'||(filter.includes('-')?d.end.startsWith(filter):diff(today,d.end)<=Number(filter))))):(!filter||filter===d.stage)));
+  const items=soon?expiringContracts(data,today).filter(d=>d.end<=horizon&&match(d)):data.cases.filter(d=>match(d)&&(c?d.stage==='active'&&(!filter||(filter==='past'?d.end&&d.end<today:live(d,today)&&(filter==='active'||(filter.includes('-')?d.end.startsWith(filter):diff(today,d.end)<=Number(filter))))):(!filter||filter===d.stage)));
   if(c)items.sort((a,b)=>(a.end<today)-(b.end<today)||a.end.localeCompare(b.end));
+  const salesAction=d=>{
+    const t=tasks.find(t=>t.d===d&&t.tab==='renew');
+    return h(terminal(d)?outcomes[d.renewal]:t?.name||'Geen open verkooptaak')+'<small>'+h(t?.owner||d.seller)+'</small>';
+  };
   const options=sel('filter',c?'Termijn':'Fase',choices,filter)+partnerFilter();
-  const header=soon?`<div class="range-info sales-card"><b>${I('FileText')} Verkoop · Contracten binnen 3 maanden</b><span>Contracteinde van ${rangeLabel()}</span></div>`:'';
-  return header+`<section class="panel">${toolbar((soon?'Hernieuwing ':'Overzicht ')+tag(items.length),searchbox('Zoeken.')+options)}
+  const header=soon?`<div class="range-info sales-card"><b>${I('FileText')} Verkoop · Contracten binnen ${filter==='28'?'28 dagen':'3 maanden'}</b><span>Contracteinde van ${fmt(today)} t.e.m. ${fmt(horizon)}</span></div>`:'';
+  return header+`<section class="panel ${soon?'renew-list':''}">${toolbar((soon?'Hernieuwing ':'Overzicht ')+tag(items.length),searchbox('Zoeken.')+options)}
     ${table(['Klant & fiets','Leasepartner',c?'Contractnr.':'Interesse',c?'Contracteinde':'Verkoper',c?'Resterend':'Fase',...(soon?['Opvolging']:[]),''],items.map(d=>tr(listButton(d,c?'renew':'sales'),[
       person(d),h(d.partner),c?h(d.contractNo||'Ontbreekt'):tag(d.heat,d.heat==='Heet'?'orange':''),
       c?fmt(d.end):h(d.seller),c?(!live(d,today)?tag(phase(d)):tag(remaining(d.end),diff(today,d.end)<=28?'orange':'mint')):tag(phase(d),d.stage==='active'?'mint':d.stage==='confirmed'?'violet':''),
-      ...(soon?[`${h(terminal(d)?outcomes[d.renewal]:tasks.find(t=>t.d===d&&t.tab==='renew')?.name||outcomes[d.renewal])}<small>${h(d.seller)}</small>`]:[])
+      ...(soon?[salesAction(d)]:[])
     ])))}</section>`;
 }
 function deadlineLabel(p){
@@ -243,7 +249,7 @@ function showCase(id,tab='sales',task='',period=''){
   const d=dossier(id),u=user(d),t=getTask();
   const opened=d.stage==='active';
   const sections=opened?{sales:'Dossier',service:'Onderhoud',renew:'Hernieuwing',log:'Historiek'}:{sales:'Dossier',log:'Historiek'};
-  const taskBox=t?`<section class="focus"><b>${I('ListChecks',19)} ${h(t.name)}</b><span>${h(t.owner)} · ${fmt(t.when)}</span>${button('Taak beheren','manage',t.key,'','link')}</section>`:'';
+  const taskBox=t&&!(tab==='renew'&&t.tab==='renew')?`<section class="focus"><b>${I('ListChecks',19)} ${h(t.name)}</b><span>${h(t.owner)} · Taak sinds ${fmt(t.when)}</span>${button('Taak beheren','manage',t.key,'','link')}</section>`:'';
   drawer.innerHTML=`<div class="dialogtitle"><span>${h(d.id)} &nbsp; / &nbsp; ${h(phase(d))}</span>${tiny('Sluiten','close','','X')}</div>
     <div class="identity">${avatar(u.name)}<div><h2>${h(u.name)}</h2><p>${h(titleOf(d))} · ${h(d.partner)}</p></div>${tiny('Klant bewerken','editUser','','Pencil')}</div>
     ${tabs(sections,'tab',tab)}<div class="inside">${taskBox}${tab==='sales'?sales(d,u):tab==='renew'?renew(d,u):tab==='service'?service(d):historyView(d)}</div>`;
@@ -271,17 +277,25 @@ function sales(d,u){
 }
 function renew(d,u){
   if(!d.end||d.terminated)return summary('Contract controleren',expl(d.terminated?'Dit contract is stopgezet.':'Vul de einddatum aan om de opvolging te starten.')+button('Naar dossier','tab','sales'));
-  const alarm=days(d.end,-28),activeAlarm=alarm<=today&&!terminal(d)&&d.end>=today;
+  const followUpStart=days(d.end,-28), salesTask=tasks.find(t=>t.d===d&&t.tab==='renew');
   const next=data.cases.find(x=>x.previousId===d.id&&x.stage!=='lost');
-  const msg=terminal(d)?'Deze verkoopreeks is gestopt. Onderhoud blijft apart opgevolgd.':
-    d.renewalVisit?'Afspraak op '+fmt(d.renewalVisit)+'. Controleer het dossier en bereid het gesprek voor.':
+  const finished=terminal(d), active=salesTask?.code==='alarm';
+  const title=finished?outcomes[d.renewal]:salesTask?.name||'Geen open verkooptaak';
+  const msg=finished?(next?'Volg de nieuwe aanvraag op in '+next.id+'.':'De commerciële opvolging stopt hier. Onderhoud blijft apart opgevolgd.'):
+    !salesTask?(today<months(d.end,-3)?'Het eerste voorstel is voorzien vanaf '+fmt(months(d.end,-3))+'.':
+      d.announced&&!d.responded&&today<days(d.announced,7)&&today<followUpStart?'Bij uitblijven van een reactie volgt een taak op '+fmt([days(d.announced,7),followUpStart].sort()[0])+'.':'Bekijk de historiek voor de laatste opvolging.'):
+    d.renewalVisit?(d.renewalVisit<today?'Noteer wat jullie op '+fmt(d.renewalVisit)+' hebben afgesproken.':'Bereid het gesprek van '+fmt(d.renewalVisit)+' voor. Bekijk de fietskeuze en de offerte.'):
     d.renewal==='interested'?'Maak een vervolgdossier om samen een fiets te kiezen en een offerte voor te bereiden.':
-    d.renewal==='appointment'?'Plan een afspraak met de klant en noteer hieronder de afgesproken datum.':
-    d.renewal==='contact'?'Neem persoonlijk contact op en registreer de uitkomst in de historiek.':
-    !canMail(u,'renew')?'De klant heeft geen bevestigd e-mailadres of geen toelating voor een verkoopmail. Controleer de voorkeur in Tilroy.':
-    d.announced?'Bekijk de laatste reactie en de offerte. Geen antwoord? Mail de klant persoonlijk.':'Bekijk de actuele offerte en bereid een persoonlijk voorstel voor.';
-  return `<section class="signal ${activeAlarm?'alert':''}"><b>${I('AlarmClock')} ${activeAlarm?'Alarm · 4 weken voor contracteinde':terminal(d)?'Opvolging afgerond':today>d.end?'Contract afgelopen':'Volgende leasefiets'}</b><h2>${fmt(d.end)}</h2>${expl(msg)}</section>`+
-  facts([['Aankondiging vanaf',fmt(months(d.end,-3))],['Alarm voor verkoop',fmt(alarm)],['Laatste voorstel',d.announced?fmt(d.announced):'Nog niet geregistreerd'],['Reactie',outcomes[d.renewal]]])+
+    d.renewal==='appointment'?'Spreek met de klant een datum af en vul die hieronder in.':
+    d.renewal==='contact'?'Neem contact op zoals de klant vroeg en noteer de uitkomst hieronder.':
+    !canMail(u,'renew')?'Controleer in Tilroy hoe je de klant mag bereiken. Er is geen bevestigd e-mailadres of geen toestemming voor een verkoopmail.':
+    today>=d.end?'Bekijk of de klant wil hernieuwen. Noteer de keuze en maak bij interesse een vervolgdossier.':
+    (d.announced?'De klant heeft nog niet gereageerd. ':'')+'Vraag of de klant opnieuw wil leasen en noteer de reactie hieronder.';
+  return `<section class="signal ${active?'alert':''}"><b>${I('CalendarClock')} ${h(contractTiming(d.end,today))}</b><h2>${fmt(d.end)}</h2>
+    <h3>${h(title)}</h3>${expl(msg)}
+    ${salesTask?`<div class="renew-owner"><span>Verkoop · ${h(salesTask.owner)} · Taak sinds ${fmt(salesTask.when)}</span>${button('Taak beheren','manage',salesTask.key,'','link')}</div>`:''}
+  </section>`+
+  facts([['Eerste voorstel vanaf',fmt(months(d.end,-3))],['Persoonlijke opvolging vanaf',fmt(followUpStart)+' (28 dagen vooraf)'],['Laatste voorstel',d.announced?fmt(d.announced):'Nog niet geregistreerd'],['Reactie',outcomes[d.renewal]]])+
   serviceNotice(d)+(next?button('Open vervolgdossier '+next.id,'case',next.id,'Bike','primary'):`<div class="row">${!terminal(d)?button('Mailvoorbeeld','mail','renew','Mail'):''}${!terminal(d)?button('Vervolgdossier maken','successor','','Plus','primary'):''}</div>${summary('Klantreactie',form('reply',
     choose('Reactie op het voorstel','renewal',Object.fromEntries(Object.entries(outcomes).filter(([k])=>k!=='linked')),d.renewal)+grid(inpt('Afspraak (optioneel)','appointment',d.renewalVisit,'date'),inpt('Notitie','text')),'Reactie opslaan'))}`
   )+expl('Een offerte mag vooraf. Bestellen kan vanaf '+fmt(d.end)+'. Ook bij € 0 budget blijft verkoop actief.');
@@ -376,7 +390,7 @@ function periodForm(d,pid){
 function settings(){
   modal('Pilotinstellingen',expl('Uitsluitend fictieve gegevens. Er is geen verbinding met Tilroy, de leasepartners of een maildienst. '+(sqlite?'Wijzigingen worden lokaal opgeslagen in SQLite.':'Wijzigingen blijven in deze browser op dit toestel.'))+
     form('settings',grid(choose('Test als medewerker','actor',staff,actor),inpt('Testdatum','date',today,'date','required'))+
-    expl('Verplaats de datum om alarmsignalen te testen. Gewijzigde dossiers blijven bewaard. Gebruik “Vandaag” om de werkelijke datum te herstellen.')+
+    expl('Wijzig de datum om te zien welke contracten en budgetten opvolging vragen. Gewijzigde dossiers blijven bewaard. Gebruik “Vandaag” om de werkelijke datum te herstellen.')+
     button('Vandaag','now','','CalendarDays'),'Instellingen toepassen')+
     summary('Testgegevens',expl('Terugzetten verwijdert alle wijzigingen in deze pilot en maakt nieuwe voorbeelddossiers aan.')+button('Voorbeelden terugzetten','reset','','RotateCcw','danger')));
 }
@@ -388,7 +402,7 @@ function mailPreview(d,kind){
   modal('Mailvoorbeeld',!enabled?expl('Geblokkeerd. Controleer het e-mailadres en de communicatievoorkeur van de klant.'):stop?txt+expl('Nog niet aan de beurt of al afgewerkt.'):form('mail',txt,'Simulatie registreren',kind));
 }
 function manage(t){
-  modal('Taak beheren',form('manage',`<h3>${h(t.name)}</h3>${expl(user(t.d).name+' · '+fmt(t.when))}`+choose('Toegewezen aan','owner',staff,t.owner)+inpt('Resultaat of notitie','text')+check('Taak afgerond door '+actor,'done'),'Taak opslaan',t.key));
+  modal('Taak beheren',form('manage',`<h3>${h(t.name)}</h3>${expl(user(t.d).name+' · Taak sinds '+fmt(t.when))}`+choose('Toegewezen aan','owner',staff,t.owner)+inpt('Resultaat of notitie','text')+check('Taak afgerond door '+actor,'done'),'Taak opslaan',t.key));
 }
 function contractForm(d,newDelivery){
   modal(newDelivery?'Fiets afleveren':'Contract bijwerken',form(newDelivery?'delivery':'contract',
@@ -419,7 +433,7 @@ document.addEventListener('submit',async e=>{
   const v=Object.fromEntries([...new FormData(f)].map(([k,s])=>[k,s.trim()]));
   const db=structuredClone(data);
   let d=db.cases.find(x=>x.id===currentId),tab=currentTab,finish='',tip='Wijzigingen opgeslagen',task=currentTask;
-  const old=d, t=getTask();let period=currentPeriod;
+  const old=d, t=action==='manage'?tasks.find(item=>item.key===id&&item.d.id===currentId):getTask();let period=currentPeriod;
   busy=true;
   try{
     if(action==='new'){
@@ -505,6 +519,7 @@ document.addEventListener('submit',async e=>{
       tip='Klantreactie opgeslagen';
     }else if(action==='manage'){
       if(!t||t.key!==id)throw Error('De taak is intussen gewijzigd.');
+      task=t.key;
       if(v.done&&!v.text)throw Error('Noteer eerst de uitkomst.');
       d.assign??={};d.assign[id]=v.owner;
       if(t.p&&t.code!=='bill')d.periods.find(p=>p.id===t.p.id).owner=v.owner;
@@ -575,7 +590,7 @@ function click(e){
     case 'deliver':contractForm(d,true);break;
     case 'contract':contractForm(d,false);break;
     case 'mail':mailPreview(d,v);break;
-    case 'manage':manage(getTask());break;
+    case 'manage':manage(tasks.find(t=>t.key===v));break;
     case 'note':modal('Notitie toevoegen',form('note',inpt('Contactmoment of notitie','text','','text','required')));break;
     case 'lose':modal('Verkoop afsluiten',form('lose',choose('Reden','reason',['Andere winkel','Budget','Werkgever gestopt','Timing','Geen interesse','Onbekend']),'Afsluiten'));break;
     case 'serviceDone':modal('Onderhoud afmelden',form('serviceDone',inpt('Datum uitvoering','date',today,'date','required')+inpt('Werkbon of verrichting','text'),'Onderhoud afmelden'));break;

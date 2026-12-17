@@ -260,4 +260,23 @@ table,tbody,td{display:block;white-space:normal}thead{display:none}tr[data-actio
 }
 @media(max-width:360px){.expiry-link{grid-column:1/-1;grid-row:5;justify-self:start;margin-top:4px}}
 @media print{.expiry-cards,.budget-total .tabs{display:none}}
+.spot.renewal{align-items:flex-start;padding-block:21px}
+.spot.renewal>div{width:100%}
+.spot.renewal .flag{font-size:.96rem;letter-spacing:0;line-height:1.35}
+.spot.renewal img{top:57%;max-height:73%;width:48%}
+.spot.renewal :is(p,h2){max-width:51%}
+.spot.renewal h2{margin-top:11px}
+.spot.renewal .spot-action{color:#fff;margin-top:8px;line-height:1.35}
+.spot.renewal .lime{margin-top:13px;max-width:54%}
+.renew-list td:nth-last-child(2),.taskname{white-space:normal;max-width:240px}
+.taskname+small{white-space:normal}
+.signal h3{margin:12px 0 3px}
+.renew-owner{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;margin-top:12px;padding-top:8px;border-top:1px solid #163f2824;font-size:.88rem}
+@media(max-width:540px){
+  .spot.renewal .flag{font-size:.9rem}
+  .spot.renewal .lime{max-width:100%}
+  .spot.renewal img{width:46%;top:48%}
+  .spot.renewal :is(h2,p){max-width:54%}
+  .spot.renewal .spot-action{font-size:.875rem}
+}
 

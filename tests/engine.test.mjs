@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { seed } from '../public/demo.js';
 import {
-  calendar, canMail, confirmOrder, createCase, days, deadline, delivery, diff,
+  calendar, canMail, confirmOrder, contractTiming, createCase, days, deadline, delivery, diff,
   eligible, findCustomer, live, message, months, queue, uniqueContract, validatePeriod,
 } from '../public/engine.js';
 
@@ -74,7 +74,7 @@ test('Aankondiging drie kalendermaanden voor afloop, herinnering zeven dagen na 
   assert.deepEqual(codes('renew', '2028-03-11'), ['contact']);
 });
 
-test('Exact vier weken voor afloop vervangt één alarm de eerdere opvolging, ook bij nulsaldo', () => {
+test('De persoonlijke verkooptaak vervangt de eerdere opvolging vanaf dag 28, ook bij nulsaldo', () => {
   const { d, p, codes, tasks } = fixture();
   assert.equal(d.announced, '2025-12-23');
   assert.equal(p.balance, 0);
@@ -320,4 +320,49 @@ test('Kalender toont zes maanden over de jaargrens en enkel nog lopende contract
   const expected = data.cases.filter(d => d.stage === 'active' && d.end >= date && d.end < '2027-05-01');
   assert.deepEqual(plan.flatMap(m => m.items.map(d => d.id)).sort(), expected.map(d => d.id).sort());
   for (const month of plan) assert.ok(month.items.every(d => d.end.slice(0, 7) === month.start.slice(0, 7)));
+});
+
+test('De resterende tijd volgt elke kalenderdag en eindigt op de juiste datum', () => {
+  const end = '2027-01-14';
+  for (const n of [28, 27, 12, 2]) {
+    assert.equal(contractTiming(end, days(end, -n)), 'Leasecontract eindigt over '+n+' dagen');
+  }
+  assert.equal(contractTiming(end, days(end, -1)), 'Leasecontract eindigt morgen');
+  assert.equal(contractTiming(end, end), 'Leasecontract eindigt vandaag');
+  assert.equal(contractTiming(end, days(end, 1)), 'Leasecontract afgelopen');
+});
+
+test('De verkooptaak vermeldt de actie voor de volgende leasefiets, zonder vaste afteltekst', () => {
+  const { d, u, tasks } = fixture();
+  assert.equal(u.name, 'Noor Peeters');
+  for (const day of [days(d.end, -28), days(d.end, -12), days(d.end, -1)]) {
+    const task = tasks(day).find(t => t.code === 'alarm');
+    assert.equal(task.when, days(d.end, -28));
+    assert.match(task.name, /leasefiets/i);
+    assert.doesNotMatch(task.name, /alarm|(?:\d+|vier)\s*(?:week|weken|dag|dagen)\b/i);
+  }
+});
+
+test('Zonder toestemming en zonder reactie controleert verkoop de contactvoorkeur', () => {
+  const { u, tasks } = fixture();
+  u.marketing = false;
+  const { name } = tasks().find(t => t.code === 'alarm');
+  assert.match(name, /contactvoorkeur/i);
+  assert.doesNotMatch(name, /mail|\b(?:op)?bel|contacteren|alarm/i);
+});
+
+test('Een afspraak of interesse verandert alleen de verkoopactie en laat het onderhoud intact', () => {
+  const { d, p, tasks } = fixture();
+  Object.assign(p, { balance: 60, end: d.end });
+  const service = () => tasks().filter(t => t.tab === 'service')
+    .map(({ key, name, owner, when }) => ({ key, name, owner, when }));
+  const initial = service();
+  assert.equal(initial.length, 1);
+  for (const [renewal, action] of [['appointment', /afspraak/i], ['interested', /vervolgdossier/i]]) {
+    Object.assign(d, { renewal, renewalVisit: '', responded: true, responseOn: today });
+    const { name } = tasks().find(t => t.code === 'alarm');
+    assert.match(name, action);
+    assert.doesNotMatch(name, /alarm|(?:\d+|vier)\s*(?:week|weken|dag|dagen)\b/i);
+    assert.deepEqual(service(), initial);
+  }
 });

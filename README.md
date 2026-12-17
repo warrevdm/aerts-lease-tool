@@ -24,14 +24,14 @@ Open [http://127.0.0.1:4177/](http://127.0.0.1:4177/) in je browser. Laat het te
 
 Open op **Vandaag** een van de twee tegels. Beide periodes lopen van vandaag tot en met dezelfde datum drie kalendermaanden verder, of tot de laatste dag van die maand als die datum ontbreekt.
 
-- **Contracten binnen 3 maanden** toont de lopende contracten op einddatum. Klik op een rij voor de hernieuwing. Het alarm vier weken voor de einddatum blijft actief bij een leeg onderhoudsbudget.
+- **Contracten binnen 3 maanden** toont de lopende contracten op einddatum. Vanaf 28 dagen voor de einddatum krijgt de verkoper een taak voor een volgende leasefiets, ook als het onderhoudsbudget op is. De pilot toont de resterende tijd, de einddatum en de actie die past bij de klantreactie. De taak verschijnt in de tool en verstuurt geen bericht naar de klant.
 - **Onderhoud binnen 3 maanden** toont geldige, open budgetperiodes. De vroegste datum voor verval, facturatie of indiening bepaalt de volgorde. Na contracteinde blijft de periode zichtbaar als de geldigheid bevestigd is. Kies **Met saldo** voor de positieve restbedragen. Pakketten, onbeperkte dekking en onbekende saldi tellen niet mee in het totaal.
 
 Open een onderhoudsrij voor het bedrag, de uiterste actie en de verantwoordelijke. Kies **Opvolging registreren** voor klantcontact, een terugbelmoment of een afspraak. Gebruik **Beurt uitgevoerd** na de werken en **Controle registreren** voor de factuur, de betaling en het resterende portaalbedrag. Laat het saldo leeg als je het nog niet kent. Een afspraak of betaling vermindert het geregistreerde saldo niet automatisch.
 
 ## Probeer drie dossiers
 
-1. Klik in het **4-wekenalarm** bij **Noor Peeters** op **Lease opvolgen**. Ga naar **Hernieuwing**. Noteer haar reactie onder **Klantreactie** of kies **Vervolgdossier maken**.
+1. Klik bij **Noor Peeters** op **Hernieuwing bekijken**. Vraag of ze opnieuw wil leasen en noteer haar reactie onder **Klantreactie**. Kies bijvoorbeeld **Afspraak gevraagd** en bewaar de reactie. De verkooptaak verandert in **Afspraak inplannen**.
 2. Ga naar **Onderhoud** en filter op **Na contracteinde**. Open het afgelopen contract van **Nele Smets** en controleer tot wanneer het resterende onderhoudsbudget geldig is.
 3. Ga naar **Dossiers** en filter op **Bevestigd**. Open **Jan De Bruyn**, kies **Aflevering registreren** en vul fictieve gegevens in.
 
